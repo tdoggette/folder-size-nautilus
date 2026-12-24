@@ -345,6 +345,18 @@ def test_leaving_a_folder_stops_its_scans(extension, tmp_path, monkeypatch, endl
     assert run_until(lambda: scanner.idle)
 
 
+def test_the_last_small_folders_do_not_wait_for_a_large_one(extension, tmp_path, monkeypatch):
+    """What a batch had no time for goes in the next batch, however few they are."""
+    monkeypatch.setattr(fs, "FEW", 1000)
+    checked = []
+    monkeypatch.setattr(fs.Scanner, "_check", lambda _self, disk: checked.append(disk))
+    disk = fs.Disk(True)
+    disk.unchecked[str(tmp_path)] = object()
+    extension._scanner._start(disk)
+    assert checked == [disk]
+    assert not disk.large
+
+
 def test_a_scan_that_takes_too_long_is_abandoned(extension, tmp_path, monkeypatch, endless_du):
     monkeypatch.setattr(fs, "SCAN_TIMEOUT", 1)
     make(tmp_path / "d/x", 1)

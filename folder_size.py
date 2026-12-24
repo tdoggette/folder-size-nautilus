@@ -428,15 +428,15 @@ class Scanner:
     def _start_all(self):
         self._starting = False
         for disk in self._disks.values():
+            if len(disk.unchecked) <= FEW and not disk.checking:
+                disk.large.update(disk.unchecked)
+                disk.unchecked.clear()
             self._start(disk)
         return GLib.SOURCE_REMOVE
 
     def _start(self, disk):
         """Start what may run now. On a spinning disk that is one thing at a time,
         because moving between two places is slower than doing them in turn."""
-        if len(disk.unchecked) <= FEW and not disk.checking:
-            disk.large.update(disk.unchecked)
-            disk.unchecked.clear()
         if disk.unchecked and not disk.checking and not (disk.spinning and disk.measuring):
             self._check(disk)
         if disk.spinning and disk.checking:
