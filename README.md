@@ -99,7 +99,7 @@ alternative, and prompted the live updates and saved sizes here. This is its ver
 
 ### Performance
 
-Medians of 3 runs in Nautilus 48.0, starting with nothing in memory. This one is behind on
+Medians of 3 runs in Nautilus 48.0, with none of the folders in memory. This one is behind on
 1, 3, 11, 15, 21, 29, 31, 35 and 38; most of the rest it leads or ties.
 
 | | Disk | | This | show-folder-size-nautilus |
@@ -150,7 +150,7 @@ opening the folder. Differences under about 0.1 s are within the spread of the r
 
 - **Home folder:** 22 folders with 100,000 scattered files, 56 GB in all. **Small
   folders:** 4 to 16 files each.
-- **SSD:** a virtual disk with about 20,000 random reads a second.
+- **SSD:** a virtual disk with about 37,000 random reads a second.
 - **HDD:** simulated. A small program answers each read only after the time a 7,200 rpm
   drive needs to move its head and wait for the platter: 89 random reads and 130 MB a
   second. It is a model, not a real drive.
