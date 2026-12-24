@@ -10,6 +10,9 @@ jobs:
         system: ["debian:13", "ubuntu:24.04", "ubuntu:26.04"]
     runs-on: ubuntu-latest
     container: ${{ matrix.system }}
+    timeout-minutes: 10
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
       - uses: actions/checkout@v4
       - run: apt-get update && apt-get install -y --no-install-recommends make nautilus python3-nautilus python3-pytest shellcheck
