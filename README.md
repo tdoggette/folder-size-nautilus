@@ -14,26 +14,29 @@ shows how many items a folder has.
 
 Needs Nautilus 43 or later, its Python bindings and GNU coreutils.
 
-| Distribution | Bindings |
+| Distribution | What to install |
 |---|---|
-| Debian, Ubuntu | `sudo apt install python3-nautilus` |
-| Fedora | `sudo dnf install nautilus-python` |
-| Arch | `sudo pacman -S python-nautilus` |
-
-Then, in a copy of this repository:
+| Debian, Ubuntu | `sudo apt install git make python3-nautilus` |
+| Fedora | `sudo dnf install git make nautilus-python` |
+| Arch | `sudo pacman -S git make python-nautilus` |
 
 ```bash
-make install
+git clone https://github.com/tdoggette/folder-size-nautilus.git
+```
+
+```bash
+make -C folder-size-nautilus install
 ```
 
 ```bash
 nautilus -q
 ```
 
-The second command restarts Nautilus and closes its windows. In list view, open the
+The last command restarts Nautilus and closes its windows. In list view, open the
 view options menu, choose **Visible Columns** and tick **Total Size**.
 
-`make uninstall` removes it. The remembered sizes are in
+To update, run `git -C folder-size-nautilus pull`, then the last two commands again.
+`make -C folder-size-nautilus uninstall` removes it. The remembered sizes are in
 `~/.cache/folder-size-nautilus`, which is safe to delete.
 
 ## What the column shows
