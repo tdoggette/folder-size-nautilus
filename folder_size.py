@@ -6,7 +6,8 @@ Needs nautilus-python 4 (Nautilus 43 or later) and GNU coreutils.
 Install as ~/.local/share/nautilus-python/extensions/folder_size.py, then run
 `nautilus -q`. Turn the column on under "Visible Columns" in list view.
 
-Folders are measured by `du`, in the background and at idle priority. Nothing is
+Folders are measured by `du`, in the background and at idle priority, except tiny
+ones, which are quicker to add up here than to start a process for. Nothing is
 measured unless the column is visible. The last known sizes, with their folders'
 paths, are kept in ~/.cache/folder-size-nautilus/sizes.json.
 """
@@ -17,6 +18,7 @@ import re
 import shutil
 import stat
 import time
+from collections import Counter
 
 from gi.repository import Gio, GLib, GObject, Nautilus
 
@@ -27,7 +29,8 @@ __version__ = "1.0.0"
 COLUMN = "FolderSize::total"
 ATTRIBUTE = "folder_size_nautilus_total"
 
-MAX_JOBS = 2              # du processes at once
+MAX_JOBS = 4              # du processes at once
+SMALL_FOLDER = 100        # up to this many things inside, du isn't worth starting
 MIN_INTERVAL = 2          # seconds before a folder may be measured again...
 MAX_INTERVAL = 120        # ...and the longest such wait
 COST_FACTOR = 20          # in between: this many times what the last scan took
@@ -211,6 +214,37 @@ class Entry:
         self.watch([], None)
 
 
+def measure_small(root):
+    """((size, partial), directories) as du would find them, the nearest first.
+
+    None if the folder isn't small, or needs du for any other reason."""
+    try:
+        device = os.lstat(root).st_dev
+        size = count = 0
+        linked = set()
+        directories = [root]
+        for directory in directories:   # grows as directories are found
+            with os.scandir(directory) as items:
+                for item in items:
+                    count += 1
+                    if count > SMALL_FOLDER:
+                        return None
+                    info = item.stat(follow_symlinks=False)
+                    if info.st_dev != device:
+                        return None
+                    if stat.S_ISDIR(info.st_mode):
+                        directories.append(item.path)
+                    elif stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                        if info.st_nlink > 1:
+                            if info.st_ino in linked:
+                                continue
+                            linked.add(info.st_ino)
+                        size += info.st_size
+    except OSError:
+        return None
+    return (size, False), directories
+
+
 def _command_prefix():
     """Run du at idle priority, and end it if Nautilus exits."""
     prefix = []
@@ -222,7 +256,7 @@ def _command_prefix():
 
 
 class Scanner:
-    """Runs du for folders and passes the results to
+    """Measures folders and passes the results to
     on_result(entry, total, directories).
 
     total is (size, partial), or None if it is unknown. directories are those
@@ -232,39 +266,59 @@ class Scanner:
         self._mounts = mounts
         self._on_result = on_result
         self._prefix = _command_prefix()
-        self._queue = {}
+        self._queue = {}     # not looked at yet
+        self._large = {}     # waiting for du
         self._running = {}
+        self._idle_source = 0
         self.priority_parent = None
 
     @property
     def idle(self):
-        return not (self._queue or self._running)
+        return not (self._queue or self._large or self._running)
 
     def busy(self, entry):
-        return entry.path in self._queue or entry.path in self._running
+        return any(entry.path in stage
+                   for stage in (self._queue, self._large, self._running))
 
     def add(self, entry):
         self._queue[entry.path] = entry
-        self._start_jobs()
+        if not self._idle_source:
+            self._idle_source = GLib.idle_add(self._check_next)
 
     def drop_unwatched(self):
         """Stop work on folders that Nautilus no longer holds."""
-        for path in [p for p, e in self._queue.items() if not e.files()]:
-            del self._queue[path]
+        for stage in (self._queue, self._large):
+            for path in [p for p, e in stage.items() if not e.files()]:
+                del stage[path]
         for entry, process in list(self._running.values()):
             if not entry.files():
                 process.force_exit()
 
-    def _next_entry(self):
+    def _take_next(self, stage):
         # The folder being looked at first, then the latest request.
-        for path, entry in self._queue.items():
+        for path, entry in stage.items():
             if entry.parent == self.priority_parent:
-                return self._queue.pop(path)
-        return self._queue.popitem()[1]
+                return stage.pop(path)
+        return stage.popitem()[1]
+
+    def _check_next(self):
+        """Handle one folder, then let Nautilus get on with other things."""
+        if self._queue:
+            entry = self._take_next(self._queue)
+            result = measure_small(entry.path)
+            if result and not self._mounts.disks_inside(entry.path):
+                self._finish(entry, MIN_INTERVAL, *result)
+            else:
+                self._large[entry.path] = entry
+                self._start_jobs()
+        if self._queue:
+            return GLib.SOURCE_CONTINUE
+        self._idle_source = 0
+        return GLib.SOURCE_REMOVE
 
     def _start_jobs(self):
-        while self._queue and len(self._running) < MAX_JOBS:
-            entry = self._next_entry()
+        while self._large and len(self._running) < MAX_JOBS:
+            entry = self._take_next(self._large)
             try:
                 self._start(entry)
             except GLib.Error as error:
@@ -383,6 +437,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
     def __init__(self):
         super().__init__()
         self._entries = {}
+        self._siblings = Counter()   # entries in each parent folder
+        self._watched = set()        # entries being watched
         self._folder = None
         self._last_result = float("-inf")
         self._saved = SavedSizes()
@@ -414,9 +470,9 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if path != self._folder:
             self._folder = self._scanner.priority_parent = path
             self._scanner.drop_unwatched()
-            for entry in self._entries.values():
-                if entry.monitors and not entry.files():
-                    entry.unwatch()
+            for entry in list(self._watched):
+                if not entry.files():
+                    self._unwatch(entry)
             self._refresh_folder()
         elif (self._scanner.idle
               and time.monotonic() - self._last_result > ECHO_TIME):
@@ -444,13 +500,14 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if entry is None:
             self._prune()
             entry = self._entries[path] = Entry(path, self._saved.get(path))
+            self._siblings[entry.parent] += 1
         entry.add_file(file)
         self._request(entry, changed=True)
         return entry.text or PENDING
 
     def _request(self, entry, changed=False):
         if not self._visibility.showing_in(entry.parent):
-            entry.unwatch()
+            self._unwatch(entry)
             return
         if self._scanner.busy(entry):
             entry.changed = entry.changed or changed
@@ -481,12 +538,19 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     def _watch(self, entry, directories):
         """Watch as much of the folder as its share of the watches allows."""
-        siblings = sum(other.parent == entry.parent for other in self._entries.values())
-        used = sum(len(other.monitors) for other in self._entries.values()
-                   if other is not entry)
-        share = max(1, min(MAX_FOLDER_WATCHES, MAX_WATCHES // siblings))
+        used = sum(len(other.monitors) for other in self._watched if other is not entry)
+        share = max(1, min(MAX_FOLDER_WATCHES,
+                           MAX_WATCHES // self._siblings[entry.parent]))
         entry.watch(directories[:min(share, MAX_WATCHES - used)],
                     lambda changed: self._request(changed, changed=True))
+        if entry.monitors:
+            self._watched.add(entry)
+        else:
+            self._watched.discard(entry)
+
+    def _unwatch(self, entry):
+        entry.unwatch()
+        self._watched.discard(entry)
 
     def _refresh_folder(self):
         for entry in list(self._entries.values()):
@@ -499,6 +563,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             return
         for path, entry in list(self._entries.items()):
             if not (entry.timer or self._scanner.busy(entry) or entry.files()):
+                self._unwatch(entry)
                 del self._entries[path]
+                self._siblings[entry.parent] -= 1
             if len(self._entries) < MAX_ENTRIES * 3 // 4:
                 return

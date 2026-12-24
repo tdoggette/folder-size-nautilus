@@ -1,6 +1,7 @@
 """Runs the extension with real folders and a real du, but a stand-in Nautilus."""
 
 import os
+import subprocess
 import time
 import weakref
 
@@ -69,18 +70,19 @@ def run_for(seconds):
 def scans(monkeypatch):
     """Paths measured so far."""
     started = []
-    start = fs.Scanner._start
+    measure_small = fs.measure_small
 
-    def spy(self, entry):
-        started.append(entry.path)
-        start(self, entry)
+    def spy(path):
+        started.append(path)
+        return measure_small(path)
 
-    monkeypatch.setattr(fs.Scanner, "_start", spy)
+    monkeypatch.setattr(fs, "measure_small", spy)
     return started
 
 
-@pytest.fixture
-def extension(monkeypatch, scans, tmp_path_factory):
+@pytest.fixture(params=[100, 0], ids=["small", "du"])
+def extension(request, monkeypatch, scans, tmp_path_factory):
+    monkeypatch.setattr(fs, "SMALL_FOLDER", request.param)
     cache = tmp_path_factory.mktemp("cache")
     monkeypatch.setattr(GLib, "get_user_cache_dir", lambda: str(cache))
     monkeypatch.setattr(fs, "SAVE_DELAY", 0)
@@ -94,6 +96,7 @@ def extension(monkeypatch, scans, tmp_path_factory):
 
 @pytest.fixture
 def endless_du(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "SMALL_FOLDER", 0)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "du").write_text("#!/bin/sh\nexec sleep 60\n")
@@ -124,6 +127,29 @@ def test_folder_total_includes_everything_inside(extension, tmp_path):
     assert file.shown == fs.PENDING
     assert run_until(done(file))
     assert file.shown == "2.0 MB"
+
+
+def test_small_folders_measure_the_same_as_du(tmp_path):
+    root = tmp_path / "d"
+    make(root / "a", 1234)
+    make(root / "in/deeper/b", 99)
+    os.link(root / "a", root / "in/a")
+    (root / "link").symlink_to("somewhere/else")
+    (root / "folder-link").symlink_to(tmp_path)
+    os.mkfifo(root / "pipe")
+    out = subprocess.check_output(["du", "-s", "--apparent-size", "-B1", root])
+    (size, partial), directories = fs.measure_small(str(root))
+    assert (size, partial) == (int(out.split()[0]), False)
+    assert directories == [str(root), str(root / "in"), str(root / "in/deeper")]
+
+
+def test_large_folders_are_left_to_du(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "SMALL_FOLDER", 3)
+    for name in "abc":
+        make(tmp_path / "d" / name, 1)
+    assert fs.measure_small(str(tmp_path / "d"))
+    make(tmp_path / "d/e", 1)
+    assert fs.measure_small(str(tmp_path / "d")) is None
 
 
 def test_hard_links_count_once(extension, tmp_path):
@@ -193,7 +219,7 @@ def test_last_size_shows_at_once_after_a_restart(extension, scans, tmp_path):
     make(folder / "a", 1000)
     file = show(extension, folder)
     assert run_until(done(file))
-    run_for(0.3)
+    assert run_until(lambda: fs.SavedSizes().get(str(folder)))
     make(folder / "b", 1000)
     restarted = fs.FolderSizeNautilusExtension()
     file = show(restarted, folder)
@@ -240,11 +266,12 @@ def test_change_during_a_scan_is_measured_again(extension, scans, tmp_path):
 
 def test_leaving_a_folder_stops_its_scans(extension, tmp_path, endless_du):
     files = []
-    for name in "abc":
-        (tmp_path / "in" / name).mkdir(parents=True)
+    for name in "abcde":
+        make(tmp_path / "in" / name / "x", 1)
         files.append(show(extension, tmp_path / "in" / name))
     scanner = extension._scanner
-    assert len(scanner._running) == fs.MAX_JOBS and len(scanner._queue) == 1
+    assert run_until(lambda: len(scanner._running) == fs.MAX_JOBS
+                     and len(scanner._large) == 1)
     files.clear()
     extension.get_background_items(FakeFile(tmp_path))
     assert run_until(lambda: scanner.idle)
@@ -252,7 +279,7 @@ def test_leaving_a_folder_stops_its_scans(extension, tmp_path, endless_du):
 
 def test_a_scan_that_takes_too_long_is_abandoned(extension, tmp_path, monkeypatch, endless_du):
     monkeypatch.setattr(fs, "SCAN_TIMEOUT", 1)
-    (tmp_path / "d").mkdir()
+    make(tmp_path / "d/x", 1)
     file = show(extension, tmp_path / "d")
     assert run_until(done(file)) and file.shown == fs.UNKNOWN
     assert extension._scanner.idle

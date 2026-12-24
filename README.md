@@ -46,8 +46,7 @@ view options menu, choose **Visible Columns** and tick **Total Size**.
 | `—` | Not measured: a link, a network share or a system folder such as `/proc`. |
 | `?` | Measuring failed or took over 10 minutes. |
 
-This is the size of the files' contents, as in Nautilus's Properties, not the disk
-space they occupy. Other local disks mounted inside a folder are included.
+This is the size of the files' contents, not the disk space they occupy. Other local disks mounted inside a folder are included.
 
 ## Limits
 
@@ -62,9 +61,9 @@ space they occupy. Other local disks mounted inside a folder are included.
 `make check` needs `pytest` and the bindings above. The tests use real folders and a
 real `du`, with a stand-in for Nautilus itself.
 
-Sorting, refreshing, cancelling and a folder of 3,000 subfolders were also checked by
-hand in Nautilus 48.0, before live updates and remembered sizes were added. Those two
-have only been tested by `make check`.
+Sorting, live updates, remembered sizes, stopping when you leave and a folder of 3,000
+subfolders were also checked in Nautilus 48.0. Network shares were not: only the code
+that recognises them is tested, with a made-up mount table.
 
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a
 terminal: errors from the extension are printed there.
@@ -75,6 +74,9 @@ terminal: errors from the extension are printed there.
   Each size starts with a fixed-width number written in invisible characters.
 - **Processes, not threads.** The Python bindings hold Python's global lock while
   Nautilus is idle, which starves threads. `du` runs as a separate process instead.
+- **Small folders.** Starting a process costs more than adding up a tiny folder, so
+  those with up to 100 things inside are added up directly, one at a time between
+  Nautilus's other work.
 - **`update_file_info`, not `update_file_info_full`.** The documented asynchronous
   method makes Nautilus handle one file at a time and holds up other extensions.
 - **No GTK access.** Only the public extension API is used, so changes to Nautilus's
@@ -84,6 +86,14 @@ terminal: errors from the extension are printed there.
 
 [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus)
 is the closest: it has `.deb` and `.rpm` packages, and its live updates and saved sizes
-prompted the ones here. From reading its 1.2.0 source, it differs in measuring folders
-while the column is hidden, following mounts into network shares, and counting each hard
-link separately.
+prompted the ones here. Version 1.2.0 next to this one, in Nautilus 48.0:
+
+| | This | show-folder-size-nautilus |
+|---|---|---|
+| 3,000 tiny folders | 1.5 s | 2.8 s |
+| Folders measured while the column is hidden | none | all |
+| 1 MB file with two hard links | 1 MB | 2 MB, as in Properties |
+| Folder that can't be fully read | `≥ 1.0 kB` | `1.0 kB` |
+| Files | size shown | blank |
+| Network shares mounted as folders | skipped | measured (from its source, not tried) |
+| Packages | none | `.deb`, `.rpm` |
