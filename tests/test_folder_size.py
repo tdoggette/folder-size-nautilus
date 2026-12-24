@@ -18,6 +18,7 @@ MOUNTINFO = rb"""1 0 8:1 / / rw - ext4 /dev/sda1 rw
 10 1 0:60 /@data /data rw - btrfs /dev/sdc rw
 11 10 0:60 /@photos /data/photos rw - btrfs /dev/sdc rw
 12 10 0:60 /@data /data/same rw - btrfs /dev/sdc rw
+13 1 0:70 / /run/user/1/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw
 """
 
 
@@ -61,6 +62,20 @@ def test_only_local_disks_are_measured(mounts, path, local):
     assert mounts.is_local(path) is local
 
 
+def test_shares_are_recognised(mounts):
+    assert mounts.is_remote("/home/me/nas/deep") and mounts.is_remote("/home/me/cloud")
+    assert not any(map(mounts.is_remote, ("/", "/proc/1", "/home/me", "/home/me/nas2")))
+    assert mounts.shares_inside("/home") == ["/home/me/nas", "/home/me/cloud"]
+    assert mounts.shares_inside("/home/me/nas") == []
+    assert mounts.disk("/home/me/nas/x") == ("0:50", True)
+
+
+def test_each_share_opened_in_nautilus_is_separate(mounts):
+    names = {mounts.disk(f"/run/user/1/gvfs/smb-share:server=a,share={name}/x/y")
+             for name in "bcb"}
+    assert names == {(f"0:70/smb-share:server=a,share={name}", True) for name in "bc"}
+
+
 def test_disks_inside(mounts):
     # The second mount of sdb1 and the bind mount hold files already counted.
     assert mounts.disks_inside("/home/me") == ["/home/me/My Disk"]
@@ -85,22 +100,16 @@ def test_spinning_disks_are_recognised(mounts):
 
 
 def test_results_survive_the_trip_from_the_helper():
-    results = [(0, ["/a"]), None, (12, ["/b\n", "/b\n/c\udcff", "/b\n/ü"]), None]
+    results = [(0, False, ["/a"]), None, (12, True, ["/b\n", "/b\n/c\udcff", "/b\n/ü"]), None]
     assert fs.unpack(fs.pack(results)) == results
     assert fs.unpack(b"") == []
 
 
 def test_reading_du_output():
-    read = fs.Scanner._read
-    out = b"4\t/a\nb/c/d\x006\t/a\nb/c\x0010\t/a\nb\x005\t/a\nb/usb\x00"
-    total, directories, complete = read(["/a\nb", "/a\nb/usb"], out, b"")
-    assert total == (15, False)
-    assert not complete
-    assert directories == ["/a\nb", "/a\nb/c", "/a\nb/usb", "/a\nb/c/d"]
-    assert read(["/a"], b"10\t/a\x00", b"du: x: Permission denied\n")[0] == (10, True)
-    assert read(["/a"], b"", b"du: cannot access") == (None, [], False)
-    assert read(["/a"], b"1\t/a/b/c\x002\t/a\x00", b"")[2]
-    assert not read(["/a"], b"1\t/a/b/c/d\x002\t/a\x00", b"")[2]
+    read = fs.Scanner._read_du
+    assert read(["/a\nb", "/usb"], (b"10\t/a\nb\x005\t/usb\x00", b"")) == (15, False)
+    assert read(["/a"], (b"10\t/a\x00", b"du: x: Permission denied\n")) == (10, True)
+    assert read(["/a"], (b"", b"du: cannot access")) is None
 
 
 @pytest.mark.parametrize("content", ["", "[]", "{", '{"/a": 1}', '{"/a": ["x", 1]}', "null"])
