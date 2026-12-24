@@ -99,8 +99,10 @@ alternative, and prompted the live updates and saved sizes here. This is its ver
 
 ### Performance
 
-Medians of 3 runs in Nautilus 48.0, with none of the folders in memory. This one is behind on
-1, 3, 11, 15, 21, 29, 31, 35 and 38; most of the rest it leads or ties.
+Medians of 3 runs in Nautilus 48.0, with none of the folders in memory. This one is
+behind on 1, 3, 11, 15, 21, 29, 31, 35 and 38; most of the rest it leads or ties.
+Everything needed to repeat or dispute this, raw results included, is in
+[benchmark](benchmark/README.md).
 
 | | Disk | | This | show-folder-size-nautilus |
 |---|---|---|---|---|

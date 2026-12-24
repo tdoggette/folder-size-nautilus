@@ -1,0 +1,79 @@
+"""A second Nautilus extension that watches what the one being tested shows.
+
+Looks at the column every 40 ms (100 ms for many folders) and writes to $P_OUT when the
+first, half and all of the $P_N folders in $P_F had a size, and the longest time that
+Nautilus's main loop didn't run ("gap"). With $P_LIVE, logs every change of that one
+folder's text instead."""
+
+import json
+import os
+import time
+
+from gi.repository import GLib, GObject, Nautilus
+
+ATTRIBUTE, FOLDER, OUT = (os.environ[name] for name in ("P_ATTRIBUTE", "P_F", "P_OUT"))
+COUNT, LIVE = int(os.environ["P_N"]), os.environ.get("P_LIVE")
+TICK = 0.02
+# What an extension shows before it has a size, and what it may use as a sort key.
+NOT_YET = ("", "…", "Calculating...")
+INVISIBLE = "\u2060\u2061\u2062\u2063\u2064"
+
+
+class ZzProbe(GObject.GObject, Nautilus.InfoProvider):
+    def __init__(self):
+        super().__init__()
+        self.files = {}   # weak references: holding a file would look like it is in view
+        self.opened = self.last = self.shown = None
+        self.gap = self.ticks = 0
+        self.times = {}
+        GLib.timeout_add(int(TICK * 1000), self.tick)
+
+    def update_file_info(self, file):
+        path = file.get_location().get_path()
+        if path and os.path.dirname(path) == FOLDER:
+            self.files[path] = file.weak_ref()
+
+    def tick(self):
+        now = time.monotonic()
+        if self.opened is None:
+            if not os.path.exists(OUT + ".opened"):
+                return True
+            with open(OUT + ".opened", encoding="ascii") as file:
+                self.opened = float(file.read())
+        else:
+            self.gap = max(self.gap, now - self.last - TICK)
+        self.ticks += 1
+        if LIVE:
+            self.look_at_one(now)
+        elif self.files and self.ticks % (2 if COUNT < 100 else 5) == 0:
+            self.look_at_all(now)
+        self.last = time.monotonic()
+        return True
+
+    def look_at_one(self, now):
+        file = self.files[LIVE]() if LIVE in self.files else None
+        text = file and file.get_string_attribute(ATTRIBUTE)
+        if text != self.shown:
+            self.shown = text
+            with open(OUT + ".live", "a", encoding="utf-8") as log:
+                log.write(f"{now} {text}\n")
+
+    def look_at_all(self, now):
+        files = {path: ref() for path, ref in self.files.items()}
+        texts = {path: (file.get_string_attribute(ATTRIBUTE) or "").lstrip(INVISIBLE)
+                 for path, file in files.items() if file}
+        done = sum(text not in NOT_YET for text in texts.values())
+        before = len(self.times)
+        for name, wanted in (("first", 1), ("half", COUNT // 2), ("all", COUNT)):
+            if done >= wanted and name not in self.times:
+                self.times[name] = round(now - self.opened, 3)
+        if self.ticks % 25 == 0 or len(self.times) > before:
+            self.write("", {"t": self.times, "gap": round(self.gap, 3), "shown": done})
+        if "all" in self.times and len(self.times) > before:
+            self.write(".texts", texts)
+
+    @staticmethod
+    def write(suffix, data):
+        with open(OUT + ".new", "w", encoding="utf-8") as file:
+            json.dump(data, file)
+        os.rename(OUT + ".new", OUT + suffix)
