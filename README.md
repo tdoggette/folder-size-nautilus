@@ -90,10 +90,17 @@ prompted the ones here. Version 1.2.0 next to this one, in Nautilus 48.0:
 
 | | This | show-folder-size-nautilus |
 |---|---|---|
-| 3,000 tiny folders | 1.5 s | 2.8 s |
+| 3,000 tiny folders, time to finish | 1.5 s | 2.9 s |
+| The same, longest freeze | 0.07 s | 0.7 s |
+| 8 folders of 25,000 files, time to finish | 0.45 s | 0.40 s |
 | Folders measured while the column is hidden | none | all |
 | 1 MB file with two hard links | 1 MB | 2 MB, as in Properties |
 | Folder that can't be fully read | `≥ 1.0 kB` | `1.0 kB` |
 | Files | size shown | blank |
 | Network shares mounted as folders | skipped | measured (from its source, not tried) |
 | Packages | none | `.deb`, `.rpm` |
+
+Times count from starting Nautilus, which needs 1.0 s for the 3,000 folders with no
+extension. They are the median of 4 runs with the files already in memory; the freeze is
+the longest wait for Nautilus to answer in 4 runs, 2 of them with nothing in memory. The
+disk was an SSD-class virtual one; a spinning disk wasn't tried.
