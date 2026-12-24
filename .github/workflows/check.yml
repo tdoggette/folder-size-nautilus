@@ -4,8 +4,13 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["debian:13", "ubuntu:24.04", "ubuntu:26.04"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y python3-nautilus python3-pytest
-      - run: make check PYTHON=/usr/bin/python3
+      - run: apt-get update && apt-get install -y --no-install-recommends make nautilus python3-nautilus python3-pytest shellcheck
+      - run: make check

@@ -1,45 +1,41 @@
 # Folder sizes for Nautilus
 
-Adds a **Total Size** column to list view in Nautilus (GNOME Files), showing the
-size of everything inside each folder. KDE's Dolphin can do this; Nautilus only
-shows how many items a folder has.
-
-- Sorts by real size, folders and files together.
-- Updates while you watch, and shows the last known size at once after a restart.
-- Measures only while the column is visible, at idle priority, and stops when you
-  leave the folder.
-- Never touches network shares, which could freeze Nautilus.
+Adds a **Total Size** column to Nautilus (GNOME Files), showing the size of everything
+inside each folder.
 
 ## Install
 
-Needs Nautilus 43 or later, its Python bindings and GNU coreutils.
-
-| Distribution | What to install |
-|---|---|
-| Debian, Ubuntu | `sudo apt install git make python3-nautilus` |
-| Fedora | `sudo dnf install git make nautilus-python` |
-| Arch | `sudo pacman -S git make python-nautilus` |
+On any distribution with Nautilus 43 or later:
 
 ```bash
-git clone https://github.com/tdoggette/folder-size-nautilus.git
+curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main/install.sh | sh
 ```
 
-```bash
-make -C folder-size-nautilus install
-```
+Then restart Nautilus, which closes its windows, and switch to list view:
 
 ```bash
 nautilus -q
 ```
 
-The last command restarts Nautilus and closes its windows. In list view, open the
-view options menu, choose **Visible Columns** and tick **Total Size**.
+The [script](install.sh) installs Nautilus's Python bindings if they are missing, which
+asks for your password, then copies [one file](folder_size.py) and turns the column on.
+It knows `apt`, `dnf`, `pacman` and `zypper`; elsewhere, install the bindings yourself
+first. Run it again to update.
 
-To update, run `git -C folder-size-nautilus pull`, then the last two commands again.
-`make -C folder-size-nautilus uninstall` removes it. The remembered sizes are in
-`~/.cache/folder-size-nautilus`, which is safe to delete.
+To remove it:
 
-## What the column shows
+```bash
+curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main/install.sh | sh -s -- --uninstall
+```
+
+## What it does
+
+- Sorts by real size, folders and files together.
+- Updates while you watch, and shows the last known size at once after a restart.
+- Works only while the column is visible, at idle priority, and stops when you leave the
+  folder.
+- Goes easy on hard drives: one scan at a time on each spinning disk.
+- Never touches network shares, which could freeze Nautilus.
 
 | Text | Meaning |
 |---|---|
@@ -49,7 +45,8 @@ To update, run `git -C folder-size-nautilus pull`, then the last two commands ag
 | `—` | Not measured: a link, a network share or a system folder such as `/proc`. |
 | `?` | Measuring failed or took over 10 minutes. |
 
-This is the size of the files' contents, not the disk space they occupy. Other local disks mounted inside a folder are included.
+This is the size of the files' contents, not the disk space they occupy. Other local
+disks mounted inside a folder are included.
 
 ## Limits
 
@@ -59,51 +56,48 @@ This is the size of the files' contents, not the disk space they occupy. Other l
   for the largest.
 - Btrfs subvolumes that aren't mounted separately, such as snapshots, aren't counted.
 
-## Testing
-
-`make check` needs `pytest` and the bindings above. The tests use real folders and a
-real `du`, with a stand-in for Nautilus itself.
-
-Sorting, live updates, remembered sizes, stopping when you leave and a folder of 3,000
-subfolders were also checked in Nautilus 48.0. Network shares were not: only the code
-that recognises them is tested, with a made-up mount table.
-
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a
 terminal: errors from the extension are printed there.
 
-## Design notes
+## Compared with show-folder-size-nautilus
 
-- **Sorting.** Nautilus sorts extension columns by comparing their text byte by byte.
-  Each size starts with a fixed-width number written in invisible characters.
-- **Processes, not threads.** The Python bindings hold Python's global lock while
-  Nautilus is idle, which starves threads. `du` runs as a separate process instead.
-- **Small folders.** Starting a process costs more than adding up a tiny folder, so
-  those with up to 100 things inside are added up directly, one at a time between
-  Nautilus's other work.
-- **`update_file_info`, not `update_file_info_full`.** The documented asynchronous
-  method makes Nautilus handle one file at a time and holds up other extensions.
-- **No GTK access.** Only the public extension API is used, so changes to Nautilus's
-  widgets can't break it.
-
-## Alternatives
-
-[show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus)
-is the closest: it has `.deb` and `.rpm` packages, and its live updates and saved sizes
-prompted the ones here. Version 1.2.0 next to this one, in Nautilus 48.0:
+[That project](https://github.com/doggylover314/show-folder-size-nautilus) is the closest
+alternative, and prompted the live updates and saved sizes here. Its version 1.2.0 next
+to this one, in Nautilus 48.0:
 
 | | This | show-folder-size-nautilus |
 |---|---|---|
 | 3,000 tiny folders, time to finish | 1.5 s | 2.9 s |
-| The same, longest freeze | 0.07 s | 0.7 s |
-| 8 folders of 25,000 files, time to finish | 0.45 s | 0.40 s |
+| The same, longest freeze | 0.09 s | 0.7 s |
+| 8 folders of 25,000 files, time to finish | 0.43 s | 0.36 s |
+| Slow disk, 600 small or 4 larger folders | same | same |
 | Folders measured while the column is hidden | none | all |
 | 1 MB file with two hard links | 1 MB | 2 MB, as in Properties |
 | Folder that can't be fully read | `≥ 1.0 kB` | `1.0 kB` |
 | Files | size shown | blank |
 | Network shares mounted as folders | skipped | measured (from its source, not tried) |
+| Lines of code in the extension | about 740 | about 2,050 |
 | Packages | none | `.deb`, `.rpm` |
 
-Times count from starting Nautilus, which needs 1.0 s for the 3,000 folders with no
-extension. They are the median of 4 runs with the files already in memory; the freeze is
-the longest wait for Nautilus to answer in 4 runs, 2 of them with nothing in memory. The
-disk was an SSD-class virtual one; a spinning disk wasn't tried.
+Times count from starting Nautilus, which needs 1.1 s for the 3,000 folders with no
+extension. They are the median of 4 runs with the files already in memory. The slow disk
+was a disk image limited to 120 reads a second. That doesn't imitate the time a real
+drive's head takes to move, which is what scanning one folder at a time is meant to save.
+
+## Development
+
+`make check` needs `make`, `pytest`, `shellcheck` and the bindings. The tests use real
+folders and processes with a stand-in for Nautilus, and run on Debian 13, Ubuntu 24.04
+and Ubuntu 26.04. Nautilus 46, 48 and 50 were checked by hand. No network share or real
+hard drive has been tried.
+
+- **Sorting.** Nautilus sorts extension columns by comparing their text byte by byte.
+  Each size starts with a fixed-width number written in invisible characters.
+- **Processes, not threads.** The Python bindings hold Python's global lock while
+  Nautilus is idle, which starves threads.
+- **Many small folders.** Starting `du` for each costs more than measuring them. When
+  over 16 are waiting, one helper process adds up the small ones together.
+- **`update_file_info`, not `update_file_info_full`.** The documented asynchronous
+  method makes Nautilus handle one file at a time and holds up other extensions.
+- **No GTK access.** Only the public extension API is used, so changes to Nautilus's
+  widgets can't break it.

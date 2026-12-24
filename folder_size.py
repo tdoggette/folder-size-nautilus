@@ -6,35 +6,108 @@ Needs nautilus-python 4 (Nautilus 43 or later) and GNU coreutils.
 Install as ~/.local/share/nautilus-python/extensions/folder_size.py, then run
 `nautilus -q`. Turn the column on under "Visible Columns" in list view.
 
-Folders are measured by `du`, in the background and at idle priority, except tiny
-ones, which are quicker to add up here than to start a process for. Nothing is
-measured unless the column is visible. The last known sizes, with their folders'
-paths, are kept in ~/.cache/folder-size-nautilus/sizes.json.
+Folders are measured by `du`. When there are many, the small ones are added up in batches
+by this same file, run as a separate program. Both run at idle priority, one at a time
+on a spinning disk, and only while the column is visible. The last known sizes, with
+their folders' paths, are kept in ~/.cache/folder-size-nautilus/sizes.json.
 """
 
-import json
 import os
-import re
-import shutil
 import stat
+import sys
 import time
-from collections import Counter
 
-from gi.repository import Gio, GLib, GObject, Nautilus
+SMALL_FOLDER = 500        # up to this many things inside, du isn't worth starting
+BATCH_TIME = 0.25         # seconds of measuring small folders between results
 
-__version__ = "1.0.0"
+
+def measure_small(root):
+    """(size, directories) as du would find them, the nearest first.
+
+    None if the folder isn't small, or needs du for any other reason."""
+    try:
+        device = os.lstat(root).st_dev
+        size = count = 0
+        linked = set()
+        directories = [root]
+        for directory in directories:   # grows as directories are found
+            with os.scandir(directory) as items:
+                for item in items:
+                    count += 1
+                    if count > SMALL_FOLDER:
+                        return None
+                    info = item.stat(follow_symlinks=False)
+                    if info.st_dev != device:
+                        return None
+                    if stat.S_ISDIR(info.st_mode):
+                        directories.append(item.path)
+                    elif stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                        if info.st_nlink > 1:
+                            if info.st_ino in linked:
+                                continue
+                            linked.add(info.st_ino)
+                        size += info.st_size
+    except OSError:
+        return None
+    return size, directories
+
+
+def measure_batch(roots):
+    """Results for as many of the folders as there is time for, at least one."""
+    end = time.monotonic() + BATCH_TIME
+    results = []
+    for root in roots:
+        results.append(measure_small(root))
+        if time.monotonic() > end:
+            break
+    return results
+
+
+def pack(results):
+    """Results as bytes: the size and directories, each ended by a NUL, or "large"
+    for None, and another NUL after every result. Python's json is slow to load."""
+    return b"".join(
+        b"large\0\0" if result is None else
+        b"%d\0%s\0\0" % (result[0], b"\0".join(map(os.fsencode, result[1])))
+        for result in results)
+
+
+def unpack(data):
+    results = []
+    for record in data.split(b"\0\0")[:-1]:
+        size, *directories = record.split(b"\0")
+        results.append(None if size == b"large" else
+                       (int(size), [os.fsdecode(path) for path in directories]))
+    return results
+
+
+# The rest is only for Nautilus. Leaving it out makes the helper start faster.
+if __name__ == "__main__":
+    sys.stdout.buffer.write(pack(measure_batch(sys.argv[1:])))
+    sys.exit()
+
+import json  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+from collections import Counter  # noqa: E402
+
+from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
+
+__version__ = "1.1.0"
 
 # All extensions share these names, and the provider class's name, so they must
 # be unique. COLUMN is saved in the user's settings: changing it hides the column.
 COLUMN = "FolderSize::total"
 ATTRIBUTE = "folder_size_nautilus_total"
 
-MAX_JOBS = 4              # du processes at once
-SMALL_FOLDER = 100        # up to this many things inside, du isn't worth starting
+MAX_JOBS = min(os.cpu_count() or 1, 8)   # du processes at once on a disk
+FEW = 16                  # with no more folders than this, du does them all
+MAX_BATCH = 512           # folders checked for being small at once
+START_DELAY = 10          # milliseconds for a folder's requests to come together
 MIN_INTERVAL = 2          # seconds before a folder may be measured again...
 MAX_INTERVAL = 120        # ...and the longest such wait
 COST_FACTOR = 20          # in between: this many times what the last scan took
-SCAN_TIMEOUT = 600        # give up on a scan after this many seconds
+SCAN_TIMEOUT = 600        # give up on a process after this many seconds
 TIMEOUT_INTERVAL = 3600   # and don't retry it for this long
 MAX_ENTRIES = 4096        # results remembered
 SAVE_DELAY = 3            # seconds from a new result to writing it to disk
@@ -76,8 +149,10 @@ class Mounts:
 
     TTL = 5
 
-    def __init__(self, source="/proc/self/mountinfo"):
+    def __init__(self, source="/proc/self/mountinfo", sys_block="/sys/dev/block"):
         self._source = source
+        self._sys = sys_block
+        self._disks = {}
         self._read_at = None
         self._table = {}
 
@@ -87,6 +162,7 @@ class Mounts:
             with open(self._source, "rb") as source:
                 self._table = self._parse(source.read())
             self._read_at = now
+            self._disks.clear()
         return self._table
 
     @staticmethod
@@ -96,29 +172,55 @@ class Mounts:
             left, _, right = line.partition(b" - ")
             fields = left.split()
             device, root, point = fields[2:5]
-            fstype = right.split()[0].decode()
             point = re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m[1], 8)]), point)
+            fstype, source = right.split()[:2]
+            fstype = fstype.decode()
             # Btrfs subvolumes share a device but hold different files. On other
             # filesystems a second mount of a device is the same files again.
             identity = (device, root) if fstype == "btrfs" else device
-            table[os.fsdecode(point)] = (fstype, identity)
+            table[os.fsdecode(point)] = (fstype, identity, device.decode(),
+                                         os.fsdecode(source))
         return table
 
     def _find(self, path):
         table = self._mounts()
         while path not in table and path != "/":
             path = os.path.dirname(path)
-        return table.get(path, ("unknown", None))
+        return table.get(path, ("unknown", None, "", ""))
 
     def is_local(self, path):
         return self._find(path)[0] in LOCAL_FS
+
+    def disk(self, path):
+        """(name, spinning) of the disk that holds path."""
+        _, _, device, source = self._find(path)
+        if device not in self._disks:
+            self._disks[device] = self._look_up_disk(device, source)
+        return self._disks[device]
+
+    def _look_up_disk(self, device, source):
+        folder = os.path.realpath(f"{self._sys}/{device}")
+        if not os.path.exists(folder) and source.startswith("/dev/"):
+            # Btrfs makes up a device number, so go by the name.
+            try:
+                number = os.stat(source).st_rdev
+            except OSError:
+                return device, False
+            folder = os.path.realpath(f"{self._sys}/{os.major(number)}:{os.minor(number)}")
+        if os.path.exists(folder + "/partition"):
+            folder = os.path.dirname(folder)
+        try:
+            with open(folder + "/queue/rotational", encoding="ascii") as file:
+                return folder, file.read().strip() == "1"
+        except OSError:
+            return device, False
 
     def disks_inside(self, path):
         """Mount points below path whose files its own filesystem doesn't hold."""
         prefix = path.rstrip("/") + "/"
         seen = {self._find(path)[1]}
         found = []
-        for point, (fstype, identity) in self._mounts().items():
+        for point, (fstype, identity, *_) in self._mounts().items():
             if (point.startswith(prefix) and point != path
                     and fstype in DISK_FS and identity not in seen):
                 seen.add(identity)
@@ -187,6 +289,7 @@ class Entry:
         self.timer = 0
         self.refs = []         # weak references to the Nautilus file objects
         self.monitors = {}     # directories in it being watched for changes
+        self.covered = False   # every change in it would be noticed
 
     def add_file(self, file):
         self.refs = [ref for ref in self.refs if ref() not in (None, file)]
@@ -212,182 +315,232 @@ class Entry:
 
     def unwatch(self):
         self.watch([], None)
-
-
-def measure_small(root):
-    """((size, partial), directories) as du would find them, the nearest first.
-
-    None if the folder isn't small, or needs du for any other reason."""
-    try:
-        device = os.lstat(root).st_dev
-        size = count = 0
-        linked = set()
-        directories = [root]
-        for directory in directories:   # grows as directories are found
-            with os.scandir(directory) as items:
-                for item in items:
-                    count += 1
-                    if count > SMALL_FOLDER:
-                        return None
-                    info = item.stat(follow_symlinks=False)
-                    if info.st_dev != device:
-                        return None
-                    if stat.S_ISDIR(info.st_mode):
-                        directories.append(item.path)
-                    elif stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
-                        if info.st_nlink > 1:
-                            if info.st_ino in linked:
-                                continue
-                            linked.add(info.st_ino)
-                        size += info.st_size
-    except OSError:
-        return None
-    return (size, False), directories
+        self.covered = False
 
 
 def _command_prefix():
-    """Run du at idle priority, and end it if Nautilus exits."""
+    """Run at idle priority, and end if Nautilus exits."""
+    # Not nice: the one in Ubuntu 26.04 rejects names that aren't valid UTF-8.
     prefix = []
-    for command in (["setpriv", "--pdeathsig", "TERM"], ["nice", "-n", "19"],
+    for command in (["setpriv", "--pdeathsig", "TERM"], ["chrt", "--idle", "0"],
                     ["ionice", "-c", "3"]):
         if shutil.which(command[0]):
             prefix += command
     return prefix
 
 
+class Disk:
+    """Folders on one disk that are waiting, and what is running on it."""
+
+    def __init__(self, spinning):
+        self.spinning = spinning
+        self.unchecked = {}    # may be small
+        self.large = {}        # need du
+        self.checking = False
+        self.measuring = 0
+
+
+class Job:
+    """A running process. on_done gets (out, err), or None if it failed."""
+
+    def __init__(self, command, on_done):
+        self.started = time.monotonic()
+        self.stopped = False
+        self.timed_out = False
+        self._on_done = on_done
+        launcher = Gio.SubprocessLauncher.new(
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE)
+        launcher.setenv("LC_ALL", "C", True)
+        self._process = launcher.spawnv(command)
+        self._timer = GLib.timeout_add_seconds(SCAN_TIMEOUT, self._time_out)
+        self._process.communicate_async(None, None, self._finished)
+
+    def stop(self):
+        self.stopped = True
+        self._process.force_exit()
+
+    def _time_out(self):
+        # Don't wait for it to end: one stuck on a failing disk can't be killed.
+        self.timed_out = True
+        self._timer = 0
+        self._process.force_exit()
+        self._on_done(self, None)
+        return GLib.SOURCE_REMOVE
+
+    def _finished(self, process, result):
+        if self.timed_out:
+            return
+        GLib.source_remove(self._timer)
+        try:
+            _, out, err = process.communicate_finish(result)
+            output = (out.get_data() or b"", err.get_data() or b"")
+        except GLib.Error:
+            output = None
+        self._on_done(self, output)
+
+
 class Scanner:
     """Measures folders and passes the results to
-    on_result(entry, total, directories).
+    on_result(entry, total, directories, complete).
 
-    total is (size, partial), or None if it is unknown. directories are those
-    inside the folder, the nearest first."""
+    total is (size, partial), or None if it is unknown. directories are those inside
+    the folder, the nearest first, and complete says whether that is all of them."""
 
     def __init__(self, mounts, on_result):
         self._mounts = mounts
         self._on_result = on_result
         self._prefix = _command_prefix()
-        self._queue = {}     # not looked at yet
-        self._large = {}     # waiting for du
-        self._running = {}
-        self._idle_source = 0
+        self._python = shutil.which("python3")
+        self._disks = {}
+        self._pending = {}     # path: its Disk, for everything waiting or running
+        self._running = {}     # path: (entry, Job) for each du
+        self._starting = False
         self.priority_parent = None
 
     @property
     def idle(self):
-        return not (self._queue or self._large or self._running)
+        return not self._pending
 
     def busy(self, entry):
-        return any(entry.path in stage
-                   for stage in (self._queue, self._large, self._running))
+        return entry.path in self._pending
 
     def add(self, entry):
-        self._queue[entry.path] = entry
-        if not self._idle_source:
-            self._idle_source = GLib.idle_add(self._check_next)
+        name, spinning = self._mounts.disk(entry.path)
+        if name not in self._disks:
+            self._disks[name] = Disk(spinning)
+        disk = self._pending[entry.path] = self._disks[name]
+        disk.spinning = spinning   # names are reused
+        disk.unchecked[entry.path] = entry
+        if not self._starting:
+            self._starting = True
+            GLib.timeout_add(START_DELAY, self._start_all)
 
     def drop_unwatched(self):
         """Stop work on folders that Nautilus no longer holds."""
-        for stage in (self._queue, self._large):
-            for path in [p for p, e in stage.items() if not e.files()]:
-                del stage[path]
-        for entry, process in list(self._running.values()):
+        for disk in self._disks.values():
+            for stage in (disk.unchecked, disk.large):
+                for path in [p for p, e in stage.items() if not e.files()]:
+                    del stage[path], self._pending[path]
+        for entry, job in self._running.values():
             if not entry.files():
-                process.force_exit()
+                job.stop()
 
-    def _take_next(self, stage):
-        # The folder being looked at first, then the latest request.
-        for path, entry in stage.items():
-            if entry.parent == self.priority_parent:
-                return stage.pop(path)
-        return stage.popitem()[1]
-
-    def _check_next(self):
-        """Handle one folder, then let Nautilus get on with other things."""
-        if self._queue:
-            entry = self._take_next(self._queue)
-            result = measure_small(entry.path)
-            if result and not self._mounts.disks_inside(entry.path):
-                self._finish(entry, MIN_INTERVAL, *result)
-            else:
-                self._large[entry.path] = entry
-                self._start_jobs()
-        if self._queue:
-            return GLib.SOURCE_CONTINUE
-        self._idle_source = 0
+    def _start_all(self):
+        self._starting = False
+        for disk in self._disks.values():
+            self._start(disk)
         return GLib.SOURCE_REMOVE
 
-    def _start_jobs(self):
-        while self._large and len(self._running) < MAX_JOBS:
-            entry = self._take_next(self._large)
-            try:
-                self._start(entry)
-            except GLib.Error as error:
-                print(f"folder_size: cannot run du: {error.message}")
-                self._finish(entry, MAX_INTERVAL)
-
-    def _start(self, entry):
-        launcher = Gio.SubprocessLauncher.new(
-            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE)
-        launcher.setenv("LC_ALL", "C", True)
-        roots = [entry.path, *self._mounts.disks_inside(entry.path)]
-        process = launcher.spawnv(
-            self._prefix + ["du", "-x0", f"--max-depth={WATCH_DEPTH}", "--apparent-size",
-                            "--block-size=1", "--",
-                            *roots])
-        self._running[entry.path] = (entry, process)
-        job = {"entry": entry, "started": time.monotonic(), "timed_out": False,
-               "roots": roots}
-        job["timer"] = GLib.timeout_add_seconds(SCAN_TIMEOUT, self._timed_out, process, job)
-        process.communicate_async(None, None, self._done, job)
-
-    def _timed_out(self, process, job):
-        # Free the slot now: a process stuck on a failing disk can't be killed.
-        job["timed_out"] = True
-        job["timer"] = 0
-        process.force_exit()
-        del self._running[job["entry"].path]
-        self._finish(job["entry"], TIMEOUT_INTERVAL)
-        self._start_jobs()
-        return GLib.SOURCE_REMOVE
-
-    def _done(self, process, result, job):
-        if job["timed_out"]:
+    def _start(self, disk):
+        """Start what may run now. On a spinning disk that is one thing at a time,
+        because moving between two places is slower than doing them in turn."""
+        if len(disk.unchecked) <= FEW and not disk.checking:
+            disk.large.update(disk.unchecked)
+            disk.unchecked.clear()
+        if disk.unchecked and not disk.checking and not (disk.spinning and disk.measuring):
+            self._check(disk)
+        if disk.spinning and disk.checking:
             return
-        GLib.source_remove(job["timer"])
-        entry = job["entry"]
-        del self._running[entry.path]
-        took = time.monotonic() - job["started"]
-        interval = min(max(took * COST_FACTOR, MIN_INTERVAL), MAX_INTERVAL)
+        while disk.large and disk.measuring < (1 if disk.spinning else MAX_JOBS):
+            self._measure(disk, self._take(disk.large, 1)[0])
+
+    def _take(self, stage, count):
+        """The folder being looked at first, then the latest requests."""
+        paths = [path for path, entry in stage.items()
+                 if entry.parent == self.priority_parent][:count]
+        paths = paths or list(stage)[-count:]
+        return [stage.pop(path) for path in paths]
+
+    # Small folders
+
+    def _check(self, disk):
+        entries = self._take(disk.unchecked, MAX_BATCH)
+        disk.checking = True
+
+        def done(_job, output):
+            disk.checking = False
+            self._checked(disk, entries, output)
+            self._start(disk)
+
         try:
-            _, out, err = process.communicate_finish(result)
-            if process.get_if_signaled():
-                # Stopped on purpose: forget it, so the next visit starts again.
-                entry.next_scan = 0
+            if not self._python:
+                raise GLib.Error("python3 not found")
+            Job([*self._prefix, self._python, "-I", "-S", os.path.abspath(__file__),
+                 *(entry.path for entry in entries)], done)
+        except GLib.Error:
+            done(None, None)
+
+    def _checked(self, disk, entries, output):
+        try:
+            results = unpack(output[0])
+        except (TypeError, ValueError):
+            results = []
+        results = results or [None] * len(entries)   # it failed: du can do them all
+        for entry, result in zip(entries, results):
+            if result is None or self._mounts.disks_inside(entry.path):
+                disk.large[entry.path] = entry
             else:
-                self._finish(entry, interval,
-                             *self._read(job["roots"], out.get_data(), err.get_data()))
-        except (GLib.Error, ValueError) as error:
-            print(f"folder_size: {entry.path!r}: {error}")
-            self._finish(entry, interval)
-        self._start_jobs()
+                size, directories = result
+                self._finish(entry, MIN_INTERVAL, (size, False), directories, True)
+        # Those there was no time for go first next time.
+        disk.unchecked = {entry.path: entry for entry in entries[len(results):]
+                          } | disk.unchecked
+
+    # Large folders
+
+    def _measure(self, disk, entry):
+        roots = [entry.path, *self._mounts.disks_inside(entry.path)]
+        disk.measuring += 1
+
+        def done(job, output):
+            disk.measuring -= 1
+            self._running.pop(entry.path, None)
+            self._measured(entry, roots, job, output)
+            self._start(disk)
+
+        try:
+            job = Job([*self._prefix, "du", "-x0", f"--max-depth={WATCH_DEPTH}",
+                       "--apparent-size", "--block-size=1", "--", *roots], done)
+        except GLib.Error as error:
+            print(f"folder_size: cannot run du: {error.message}")
+            disk.measuring -= 1
+            self._finish(entry, MAX_INTERVAL)
+        else:
+            self._running[entry.path] = (entry, job)
+
+    def _measured(self, entry, roots, job, output):
+        if job.stopped:
+            del self._pending[entry.path]
+            entry.next_scan = 0
+            if entry.files():   # opened again meanwhile
+                self.add(entry)
+        elif job.timed_out:
+            self._finish(entry, TIMEOUT_INTERVAL)
+        else:
+            took = time.monotonic() - job.started
+            self._finish(entry, min(max(took * COST_FACTOR, MIN_INTERVAL), MAX_INTERVAL),
+                         *self._read(roots, *(output or (b"", b""))))
 
     @staticmethod
     def _read(roots, out, err):
         sizes = {}
-        for record in (out or b"").split(b"\0"):
+        for record in out.split(b"\0"):
             if record:
                 size, _, path = record.partition(b"\t")
                 sizes[os.fsdecode(path)] = int(size)
         if roots[0] not in sizes:
-            return None, []
+            return None, [], False
         total = sum(sizes.get(root, 0) for root in roots)
         directories = sorted(sizes, key=lambda path: path.count("/"))
-        return (total, b"Permission denied" in (err or b"")), directories
+        bottom = roots[0].rstrip("/").count("/") + WATCH_DEPTH
+        complete = len(roots) == 1 and directories[-1].count("/") < bottom
+        return (total, b"Permission denied" in err), directories, complete
 
-    def _finish(self, entry, interval, total=None, directories=()):
+    def _finish(self, entry, interval, total=None, directories=(), complete=False):
+        del self._pending[entry.path]
         entry.text = format_total(*total) if total else UNKNOWN
         entry.next_scan = time.monotonic() + interval
-        self._on_result(entry, total, directories)
+        self._on_result(entry, total, directories, complete)
 
 
 class ColumnVisibility:
@@ -505,8 +658,17 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         self._request(entry, changed=True)
         return entry.text or PENDING
 
+    def _in_folder(self, entry):
+        """In the open folder, or in one expanded inside it."""
+        return self._folder and (entry.parent == self._folder or entry.parent.startswith(
+            self._folder.rstrip("/") + "/"))
+
+    def _showing(self, entry):
+        return (self._visibility.showing_in(entry.parent)
+                or self._in_folder(entry) and self._visibility.showing_in(self._folder))
+
     def _request(self, entry, changed=False):
-        if not self._visibility.showing_in(entry.parent):
+        if not self._showing(entry):
             self._unwatch(entry)
             return
         if self._scanner.busy(entry):
@@ -525,9 +687,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             self._request(entry)
         return GLib.SOURCE_REMOVE
 
-    def _show_result(self, entry, total, directories):
+    def _show_result(self, entry, total, directories, complete):
         self._saved.set(entry.path, total)
+        # Changes during the scan went unseen unless the watches were there before.
+        watched_before = entry.monitors.keys() >= set(directories)
         self._watch(entry, directories)
+        entry.covered = bool(total) and complete and watched_before
         self._last_result = time.monotonic()
         for file in entry.files():
             if file.get_string_attribute(ATTRIBUTE) != entry.text:
@@ -554,7 +719,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     def _refresh_folder(self):
         for entry in list(self._entries.values()):
-            if entry.parent == self._folder and entry.files():
+            if self._in_folder(entry) and not entry.covered and entry.files():
                 self._request(entry)
         return GLib.SOURCE_REMOVE
 

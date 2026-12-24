@@ -25,7 +25,15 @@ MOUNTINFO = rb"""1 0 8:1 / / rw - ext4 /dev/sda1 rw
 def mounts(tmp_path):
     source = tmp_path / "mountinfo"
     source.write_bytes(MOUNTINFO)
-    return fs.Mounts(source)
+    for device, spinning in (("8:1", 0), ("8:3", 1)):
+        disk = tmp_path / f"devices/disk{device[-1]}"
+        (disk / "queue").mkdir(parents=True)
+        (disk / "queue/rotational").write_text(f"{spinning}\n")
+        (disk / "part").mkdir()
+        (disk / "part/partition").write_text("1\n")
+        (tmp_path / "block").mkdir(exist_ok=True)
+        (tmp_path / "block" / device).symlink_to(disk / "part")
+    return fs.Mounts(source, tmp_path / "block")
 
 
 def test_text_sorts_by_size():
@@ -68,15 +76,31 @@ def test_root_includes_other_disks_once(mounts):
     assert mounts.disks_inside("/") == ["/home", "/home/me/My Disk", "/data", "/data/photos"]
 
 
+def test_spinning_disks_are_recognised(mounts):
+    name, spinning = mounts.disk("/etc")
+    assert name.endswith("/disk1") and not spinning
+    name, spinning = mounts.disk("/home/me/My Disk/x")
+    assert name.endswith("/disk3") and spinning
+    assert mounts.disk("/data") == ("0:60", False)   # no such device here
+
+
+def test_results_survive_the_trip_from_the_helper():
+    results = [(0, ["/a"]), None, (12, ["/b\n", "/b\n/c\udcff", "/b\n/ü"]), None]
+    assert fs.unpack(fs.pack(results)) == results
+    assert fs.unpack(b"") == []
+
+
 def test_reading_du_output():
     read = fs.Scanner._read
     out = b"4\t/a\nb/c/d\x006\t/a\nb/c\x0010\t/a\nb\x005\t/a\nb/usb\x00"
-    total, directories = read(["/a\nb", "/a\nb/usb"], out, b"")
+    total, directories, complete = read(["/a\nb", "/a\nb/usb"], out, b"")
     assert total == (15, False)
+    assert not complete
     assert directories == ["/a\nb", "/a\nb/c", "/a\nb/usb", "/a\nb/c/d"]
     assert read(["/a"], b"10\t/a\x00", b"du: x: Permission denied\n")[0] == (10, True)
-    assert read(["/a"], b"", b"du: cannot access") == (None, [])
-    assert read(["/a"], None, None) == (None, [])
+    assert read(["/a"], b"", b"du: cannot access") == (None, [], False)
+    assert read(["/a"], b"1\t/a/b/c\x002\t/a\x00", b"")[2]
+    assert not read(["/a"], b"1\t/a/b/c/d\x002\t/a\x00", b"")[2]
 
 
 @pytest.mark.parametrize("content", ["", "[]", "{", '{"/a": 1}', '{"/a": ["x", 1]}', "null"])

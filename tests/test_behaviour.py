@@ -70,19 +70,18 @@ def run_for(seconds):
 def scans(monkeypatch):
     """Paths measured so far."""
     started = []
-    measure_small = fs.measure_small
+    add = fs.Scanner.add
 
-    def spy(path):
-        started.append(path)
-        return measure_small(path)
+    def spy(self, entry):
+        started.append(entry.path)
+        add(self, entry)
 
-    monkeypatch.setattr(fs, "measure_small", spy)
+    monkeypatch.setattr(fs.Scanner, "add", spy)
     return started
 
 
-@pytest.fixture(params=[100, 0], ids=["small", "du"])
+@pytest.fixture(params=["small", "du"])
 def extension(request, monkeypatch, scans, tmp_path_factory):
-    monkeypatch.setattr(fs, "SMALL_FOLDER", request.param)
     cache = tmp_path_factory.mktemp("cache")
     monkeypatch.setattr(GLib, "get_user_cache_dir", lambda: str(cache))
     monkeypatch.setattr(fs, "SAVE_DELAY", 0)
@@ -91,12 +90,14 @@ def extension(request, monkeypatch, scans, tmp_path_factory):
     monkeypatch.setattr(fs, "MIN_INTERVAL", 0.1)
     monkeypatch.setattr(fs, "COST_FACTOR", 0)
     monkeypatch.setattr(fs, "ECHO_TIME", 0.3)
-    return fs.FolderSizeNautilusExtension()
+    extension = fs.FolderSizeNautilusExtension()
+    monkeypatch.setattr(fs, "FEW", 0 if request.param == "small" else 1000)
+    return extension
 
 
 @pytest.fixture
-def endless_du(tmp_path, monkeypatch):
-    monkeypatch.setattr(fs, "SMALL_FOLDER", 0)
+def endless_du(extension, tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "FEW", 1000)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "du").write_text("#!/bin/sh\nexec sleep 60\n")
@@ -138,8 +139,8 @@ def test_small_folders_measure_the_same_as_du(tmp_path):
     (root / "folder-link").symlink_to(tmp_path)
     os.mkfifo(root / "pipe")
     out = subprocess.check_output(["du", "-s", "--apparent-size", "-B1", root])
-    (size, partial), directories = fs.measure_small(str(root))
-    assert (size, partial) == (int(out.split()[0]), False)
+    size, directories = fs.measure_small(str(root))
+    assert size == int(out.split()[0])
     assert directories == [str(root), str(root / "in"), str(root / "in/deeper")]
 
 
@@ -150,6 +151,69 @@ def test_large_folders_are_left_to_du(tmp_path, monkeypatch):
     assert fs.measure_small(str(tmp_path / "d"))
     make(tmp_path / "d/e", 1)
     assert fs.measure_small(str(tmp_path / "d")) is None
+
+
+def test_du_takes_over_if_the_helper_fails(extension, tmp_path):
+    extension._scanner._python = "false"
+    make(tmp_path / "d/a", 1000)
+    file = show(extension, tmp_path / "d")
+    assert run_until(done(file)) and file.shown == "1.0 kB"
+
+
+def test_a_batch_stops_when_time_is_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "BATCH_TIME", 0)
+    assert len(fs.measure_batch([str(tmp_path)] * 5)) == 1
+
+
+@pytest.mark.parametrize("batch_time", [0, 1])
+def test_spinning_disk_does_one_thing_at_a_time(extension, tmp_path, monkeypatch,
+                                                batch_time):
+    most = 0
+    start = fs.Scanner._start
+
+    def spy(self, disk):
+        nonlocal most
+        start(self, disk)
+        most = max(most, disk.measuring + disk.checking)
+
+    monkeypatch.setattr(fs.Scanner, "_start", spy)
+    monkeypatch.setattr(fs.Mounts, "disk", lambda *_args: ("disk", True))
+    monkeypatch.setattr(fs, "MAX_BATCH", 2 + batch_time)
+    files = []
+    for number in range(6):
+        for name in range(600 if number % 2 else 3):
+            make(tmp_path / str(number) / str(name), 10)
+        files.append(show(extension, tmp_path / str(number)))
+    assert run_until(lambda: extension._scanner.idle)
+    assert [file.shown for file in files] == ["30 bytes", "6.0 kB"] * 3
+    assert most == 1
+
+
+def test_selecting_skips_folders_that_are_fully_watched(extension, scans, tmp_path):
+    make(tmp_path / "d/in/a", 1000)
+    folder = FakeFile(tmp_path)
+    file = show(extension, tmp_path / "d")
+    extension.get_background_items(folder)
+    assert run_until(done(file))
+    for expected in (2, 2, 2):   # once more for what the first scan could have missed
+        run_for(0.4)
+        extension.get_background_items(folder)
+        assert run_until(lambda: extension._scanner.idle)
+        assert len(scans) == expected
+    make(tmp_path / "d/in/b", 1000)
+    assert run_until(lambda: file.shown == "2.0 kB")
+
+
+def test_folders_expanded_in_the_list_are_refreshed(extension, tmp_path):
+    make(tmp_path / "outer/d/1/2/3/4/a", 1000)
+    folder = FakeFile(tmp_path)
+    file = show(extension, tmp_path / "outer/d")
+    extension.get_background_items(folder)
+    assert run_until(done(file))
+    make(tmp_path / "outer/d/1/2/3/4/a", 9000)
+    run_for(0.4)
+    extension.get_background_items(folder)
+    assert run_until(lambda: file.shown == "9.0 kB")
 
 
 def test_hard_links_count_once(extension, tmp_path):
@@ -264,14 +328,18 @@ def test_change_during_a_scan_is_measured_again(extension, scans, tmp_path):
     assert len(scans) == 2
 
 
-def test_leaving_a_folder_stops_its_scans(extension, tmp_path, endless_du):
+@pytest.mark.parametrize("spinning", [False, True])
+def test_leaving_a_folder_stops_its_scans(extension, tmp_path, monkeypatch, endless_du,
+                                          spinning):
+    monkeypatch.setattr(fs, "MAX_JOBS", 4)
+    monkeypatch.setattr(fs.Mounts, "disk", lambda *_args: ("disk", spinning))
     files = []
     for name in "abcde":
         make(tmp_path / "in" / name / "x", 1)
         files.append(show(extension, tmp_path / "in" / name))
     scanner = extension._scanner
-    assert run_until(lambda: len(scanner._running) == fs.MAX_JOBS
-                     and len(scanner._large) == 1)
+    assert run_until(lambda: scanner._running)
+    assert len(scanner._running) == (1 if spinning else 4)
     files.clear()
     extension.get_background_items(FakeFile(tmp_path))
     assert run_until(lambda: scanner.idle)
