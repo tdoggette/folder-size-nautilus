@@ -46,6 +46,7 @@ set_column() {
     columns=$(gsettings get org.gnome.nautilus.list-view default-visible-columns) || return 0
     case $1:$columns in
         add:*"'$column'"*) return 0 ;;
+        add:*"[]") columns="['$column']" ;;
         add:*"']") columns="${columns%]}, '$column']" ;;
         remove:*"'$column'"*)
             columns=$(echo "$columns" | sed "s/, '$column'//; s/'$column', //; s/'$column'//") ;;
@@ -57,7 +58,9 @@ set_column() {
 case ${1-} in
     "") ;;
     --uninstall)
-        rm -f "$folder/folder_size.py" "$cache/sizes.json"
+        rm -f "$folder/folder_size.py" "$folder"/__pycache__/folder_size.*.pyc "$cache/sizes.json"
+        # These stay if anything else is in them.
+        rmdir "$folder/__pycache__" "$folder" "$cache" 2>/dev/null || true
         set_column remove
         echo "Removed. To finish, restart Nautilus, which closes its windows: nautilus -q"
         exit ;;

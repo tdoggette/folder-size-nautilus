@@ -33,9 +33,10 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 - Sorts by real size, folders and files together.
 - Updates by itself when something changes, however deep inside, and shows the last
   known size at once after a restart.
-- Works only while the column is visible, at idle priority, and stops when you leave the
+- Works only while the column is visible, at low priority, and stops when you leave the
   folder.
-- Goes easy on hard drives: one scan at a time on each spinning disk.
+- Goes easy on hard drives: it reads files in the order they are stored in, one place at a
+  time.
 - Measures network shares too, whether mounted (NFS, SMB, sshfs) or opened in Nautilus
   (`smb://`, `sftp://`). Only separate processes touch them, one per share, so a server
   that stops answering doesn't freeze Nautilus.
@@ -46,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 | `≥ 1.2 GB` | Part of the folder can't be read, so the real total may be larger. |
 | `…` | Being measured for the first time. |
 | `—` | Not measured: a link or a system folder such as `/proc`. |
-| `?` | Measuring failed or took over 10 minutes. It is tried again after an hour. |
+| `?` | Measuring failed and no earlier size is known, or the folder has gone. |
 
 This is the size of the files' contents, not the disk space they occupy. Other local
 disks mounted inside a folder are included; network shares mounted inside a local one
@@ -54,13 +55,13 @@ are not.
 
 ## Limits
 
-- At most 16,384 directories are watched for changes, shared between the folders in
-  view, or a quarter of the system's limit if that is less. For anything beyond that,
-  click in the folder or press F5.
+- At most 16,384 directories are watched for changes, 4,096 of them in any one folder, or
+  less if the system allows fewer. For anything beyond that, click in the folder or press
+  F5.
 - Network shares can't be watched. They are measured again, at most once a minute, when
   you come back to them, click in the folder or press F5.
-- A folder that takes long to measure is measured less often: at most every 2 minutes
-  for the largest, or every hour on a share.
+- A folder that takes long to measure is measured less often: after 20 times as long as
+  it took, but 2 minutes are usually enough, or an hour on a share.
 - Btrfs subvolumes that aren't mounted separately, such as snapshots, aren't counted.
 
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a
@@ -68,102 +69,112 @@ terminal: errors from the extension are printed there.
 
 ## Compared with show-folder-size-nautilus
 
-[That project](https://github.com/doggylover314/show-folder-size-nautilus) is the closest
-alternative, and prompted the live updates and saved sizes here. This is its version
-1.2.0 next to version 1.2.0 of this one.
+[That project](https://github.com/doggylover314/show-folder-size-nautilus) has the same
+aim and prompted the live updates and saved sizes here. It does much more around the
+column: packages, updates, settings, indexing and KDE. This one is only the column. Below
+is its version 1.2.0 next to version 1.3.0 of this one.
 
 ### Features
 
 | | | This | show-folder-size-nautilus |
 |---|---|---|---|
+| | **The column** | | |
 | 1 | Sorts by real size | yes | yes |
-| 2 | Sizes of files in the same column | yes | no, blank |
-| 3 | Updates while you watch | any depth, up to 16,384 directories | any depth in folders with up to 32 directories, otherwise the top level |
-| 4 | Shows the last known sizes after a restart | the latest 4,096 | the latest 1,000,000 |
-| 5 | Measures ahead of time | no | yes: at login, or whole drives on request |
-| 6 | Shares opened in Nautilus, such as `smb://` | yes | no |
-| 7 | Shares mounted as folders | yes | yes |
-| 8 | Share mounted inside a local folder | left out | included |
-| 9 | Other disks mounted inside a folder | included | included |
-| 10 | File with several hard links | counted once, like `du` | counted for each link, like Properties |
-| 11 | Folder that can't be fully read | marked `≥` | not marked |
-| 12 | While the column is hidden | does nothing | still measures |
-| 13 | When you leave the folder | stops | finishes what it started |
-| 14 | Where the work is done | separate processes at idle priority | threads inside Nautilus |
-| 15 | Spinning disks | one scan at a time | treated like any other |
-| 16 | Nautilus versions | 43 and later; tried on 46, 48 and 50 | 3.x to 51 by its README; used on 46 |
-| 17 | Installing | one command | `.deb`, `.rpm` or script |
-| 18 | Updating | run the command again | automatic with the packages |
-| 19 | Settings | none | config file and a setup window |
-| 20 | Uninstalling | also removes the column and saved sizes | leaves the column ticked |
+| 2 | Sizes of files in the same column | yes | no, as Nautilus's Size column has them |
+| 3 | Updates while you watch | any depth, up to 4,096 directories in a folder and 16,384 in all | any depth in folders with up to 32 directories, otherwise the top level |
+| 4 | Shows the last known sizes after a restart | up to 4,096 | up to 1,000,000, adjustable |
+| 5 | File with several hard links | counted once, like `du` | counted for each link, like Properties |
+| 6 | Folder that can't be fully read | marked `≥` | not marked |
+| 7 | Shares opened in Nautilus, such as `smb://` | yes | no, blank |
+| 8 | Shares mounted as folders | yes | yes |
+| 9 | Share mounted inside a local folder | left out | included |
+| 10 | Other disks mounted inside a folder | included | included |
+| | **How it works** | | |
+| 11 | Where the measuring is done | separate processes at low priority | 4 threads inside Nautilus, starting no other programs |
+| 12 | Hard drives | read in stored order, one place at a time | no special handling |
+| 13 | When you leave the folder | stops | carries on and saves the results |
+| 14 | While the column is hidden | measures nothing | still measures and saves the results |
+| | **Only in show-folder-size-nautilus** | | |
+| 15 | Measuring your home folder at login, so that sizes are ready | no | yes, with the packages; can be turned off |
+| 16 | Measuring whole drives ahead of time | no | yes, with a command or a window |
+| 17 | Faster folder sizes in KDE's Dolphin | no | yes, on Fedora, with a patched Dolphin |
+| 18 | Packages to open and install without a terminal | no | `.deb` and `.rpm` |
+| 19 | Updates along with the system's | no, run the install command again | yes, from its own signed repositories |
+| 20 | Installs for all users at once | no | yes, with the packages |
+| 21 | Settings, in a window or a file | none | where sizes are saved, or not at all; sorting by size; login indexing |
+| 22 | Taking over sizes saved by an older version | no | yes |
+| 23 | Log for finding problems | errors only | yes, can be turned on |
+| 24 | A list of everything it writes and where | short | detailed |
+| | **Installing** | | |
+| 25 | Nautilus versions | 43 and later; tried on 46, 48 and 50 | 3.x to 51; tried on 46 and 51 |
+| 26 | Installing from a terminal | one command, on any distribution | a package, or a script on any distribution |
+| 27 | What gets installed | one file in your home folder | the extension, two programs, a login entry and a package source; or just one file |
+| 28 | Uninstalling | also removes the column and saved sizes | leaves the column ticked and the saved sizes |
 
 ### Performance
 
-Medians of 3 runs in Nautilus 48.0, with none of the folders in memory. This one is
-behind on 1, 3, 11, 15, 21, 29, 31, 35 and 38; most of the rest it leads or ties.
-Everything needed to repeat or dispute this, raw results included, is in
-[benchmark](benchmark/README.md).
+Medians of 3 runs in Nautilus 48.0. By the numbers this one is ahead on 19 and behind on
+11: 1, 6, 7, 16, 17, 19, 22, 25, 27, 29 and 30. Nobody will notice a difference of less than
+0.1 s, and the runs vary by about that much. All sizes shown were right in both.
+
+The rows follow a rule and the folders were new to both programs. Everything needed to
+repeat or dispute this, raw results included, is in [benchmark](benchmark/README.md).
 
 | | Disk | | This | show-folder-size-nautilus |
 |---|---|---|---|---|
-| 1 | SSD | Home folder: first size | 0.27 s | 0.21 s |
-| 2 | SSD | Home folder: half the sizes | 0.27 s | 0.27 s |
-| 3 | SSD | Home folder: all sizes | 0.73 s | 0.67 s |
-| 4 | SSD | Home folder: all, after restarting Nautilus | 0.17 s | 0.22 s |
-| 5 | SSD | 2,000 small folders: all sizes | 1.64 s | 2.27 s |
-| 6 | SSD | 2,000 small folders: all, after restarting Nautilus | 1.00 s | 2.05 s |
-| 7 | SSD | 8 folders of 25,000 files: all sizes | 0.53 s | 0.53 s |
-| 8 | SSD | Home folder: longest freeze (alone: 0.05 s) | 0.04 s | 0.04 s |
-| 9 | SSD | 2,000 small folders: longest freeze (alone: 0.16 s) | 0.17 s | 0.55 s |
-| 10 | SSD | Another program's reads per second meanwhile (alone: 36,985) | 37,937 | 37,768 |
-| 11 | SSD | Home folder: processor time added | 0.46 s | 0.35 s |
-| 12 | SSD | 2,000 small folders: processor time added | 0.27 s | 1.38 s |
-| 13 | SSD | Disk reads in the 6 s after leaving the home folder | 0 | 0 |
-| 14 | SSD | Disk reads added with the column hidden | 0 | 5,922 |
-| 15 | HDD | Home folder: first size | 1.31 s | 1.07 s |
-| 16 | HDD | Home folder: half the sizes | 1.54 s | 3.83 s |
-| 17 | HDD | Home folder: all sizes | 28.2 s | 28.3 s |
-| 18 | HDD | Home folder: all, after restarting Nautilus | 0.16 s | 0.21 s |
-| 19 | HDD | 2,000 small folders: all sizes | 2.36 s | 2.73 s |
-| 20 | HDD | 2,000 small folders: all, after restarting Nautilus | 0.98 s | 1.92 s |
-| 21 | HDD | 8 folders of 25,000 files: all sizes | 1.75 s | 1.35 s |
-| 22 | HDD | Home folder: longest freeze (alone: 0.04 s) | 0.05 s | 0.04 s |
-| 23 | HDD | 2,000 small folders: longest freeze (alone: 0.14 s) | 0.15 s | 0.50 s |
-| 24 | HDD | Another program's reads per second meanwhile (alone: 89) | 88 | 12 |
-| 25 | HDD | Home folder: processor time added | 0.73 s | 0.78 s |
-| 26 | HDD | 2,000 small folders: processor time added | 0.47 s | 1.33 s |
-| 27 | HDD | Disk reads in the 6 s after leaving the home folder | 0 | 1,176 |
-| 28 | HDD | Disk reads added with the column hidden | 0 | 2,262 |
-| 29 | Any | 5,000 plain files: processor time added | 0.17 s | 0.12 s |
-| 30 | Any | 2,000 small folders, column hidden: processor time added | 0.00 s | 1.29 s |
-| 31 | Any | A file inside changing 10 times a second for 20 s: processor time added | 0.15 s | 0.02 s |
-| 32 | Any | Idle for 15 s: processor time added | 0.03 s | 0.01 s |
-| 33 | Any | Home folder: memory added | 19 MB | 20 MB |
-| 34 | Any | 2,000 small folders: memory added | 24 MB | 26 MB |
-| 35 | Any | Helper processes: most memory at once | 8 MB | 0 MB |
-| 36 | Any | Time for a change 1 level down to show | 0.03 s | 1.04 s |
-| 37 | Any | Time for a change 12 levels down to show | 0.03 s | never |
-| 38 | Any | Home folder: directories watched | 5,389 | 199 |
-| 39 | Any | 2,000 small folders: saved sizes on disk | 104 kB | 132 kB |
-| 40 | Any | Nautilus start-up time added | 0.00 s | 0.00 s |
+| 1 | SSD | Home folder: first size | 0.22 s | 0.17 s |
+| 2 | SSD | Home folder: all sizes | 0.49 s | 0.62 s |
+| 3 | SSD | 2,000 small folders: first size | 1.34 s | 2.15 s |
+| 4 | SSD | 2,000 small folders: all sizes | 1.43 s | 2.18 s |
+| 5 | SSD | 8 folders of 25,000 files: first size | 0.26 s | 0.37 s |
+| 6 | SSD | 8 folders of 25,000 files: all sizes | 0.54 s | 0.49 s |
+| 7 | HDD | Home folder: first size | 0.33 s | 0.32 s |
+| 8 | HDD | Home folder: all sizes | 4.49 s | 28.0 s |
+| 9 | HDD | 2,000 small folders: first size | 1.81 s | 2.58 s |
+| 10 | HDD | 2,000 small folders: all sizes | 2.25 s | 2.58 s |
+| 11 | HDD | 8 folders of 25,000 files: first size | 0.74 s | 1.08 s |
+| 12 | HDD | 8 folders of 25,000 files: all sizes | 1.28 s | 1.40 s |
+| 13 | SSD | Home folder: all, after restarting Nautilus | 0.16 s | 0.17 s |
+| 14 | SSD | 2,000 small folders: all, after restarting Nautilus | 0.97 s | 2.23 s |
+| 15 | SSD | 8 folders of 25,000 files: all, after restarting Nautilus | 0.16 s | 0.17 s |
+| 16 | SSD | Home folder: all sizes while every processor core is busy | 1.90 s | 1.10 s |
+| 17 | SSD | Home folder: longest freeze (alone: 0.04 s) | 0.05 s | 0.03 s |
+| 18 | SSD | 2,000 small folders: longest freeze (alone: 0.15 s) | 0.17 s | 0.53 s |
+| 19 | SSD | 8 folders of 25,000 files: longest freeze (alone: 0.04 s) | 0.05 s | 0.04 s |
+| 20 | SSD | Time for a change 1 level down to show | 0.04 s | 1.04 s |
+| 21 | SSD | Time for a change 12 levels down to show | 0.04 s | never |
+| 22 | SSD | Home folder: reads per second left for another program (alone: 38,028) | 36,829 | 37,738 |
+| 23 | HDD | Home folder: reads per second left for another program (alone: 89) | 88 | 4 |
+| 24 | HDD | Disk reads in the 6 s after leaving the home folder | 0 | 1,159 |
+| 25 | SSD | Home folder: processor time added | 0.52 s | 0.34 s |
+| 26 | SSD | 2,000 small folders: processor time added | 0.30 s | 1.39 s |
+| 27 | SSD | 8 folders of 25,000 files: processor time added | 0.93 s | 0.73 s |
+| 28 | SSD | 2,000 small folders, column hidden: processor time added | 0.16 s | 1.39 s |
+| 29 | SSD | A file inside changing 10 times a second for 20 s: processor time added | 0.23 s | 0.00 s |
+| 30 | SSD | Home folder: most memory added, helper processes included | 31 MB | 20 MB |
 
 "Added" and "alone" are compared with Nautilus without an extension. Times count from
-opening the folder. Differences under about 0.1 s are within the spread of the runs.
+opening the folder, with none of its contents in memory except after a restart.
 
-- **Home folder:** 22 folders with 100,000 scattered files, 56 GB in all. **Small
+- **Home folder:** 22 folders with 81,000 scattered files, 47 GB in all. **Small
   folders:** 4 to 16 files each.
-- **SSD:** a virtual disk with about 37,000 random reads a second.
+- **SSD:** a virtual disk with about 38,000 random reads a second.
 - **HDD:** simulated. A small program answers each read only after the time a 7,200 rpm
   drive needs to move its head and wait for the platter: 89 random reads and 130 MB a
   second. It is a model, not a real drive.
-- **Another program:** it reads at random during the home folder's scan. Whether idle
-  priority helps it depends on the disk's scheduler; this was `mq-deadline`.
-- **Changes:** made in a folder with 130 directories inside. In 31 the other extension
-  doesn't notice the change, so it has nothing to do.
-- **Where this one is slower or uses more:** separate processes take time to start and
-  need their own memory, but keep Nautilus responsive and other programs fast (9, 23,
-  24). One scan at a time on hard drives loses when files are stored in order (21) and
-  wins when they are scattered (16). More watches are what make deep changes show (37).
+- **16:** this one lets other programs go first, so it takes longer when they never pause.
+- **20 and 21:** made in a folder with 130 directories inside. The other extension waits 1 s
+  on purpose, to collect changes. It watches every level in folders with up to 32
+  directories, so there it would notice 21 as well. Here it does when the folder is next
+  shown.
+- **22 and 23:** the other program reads at random for 6 s from when the folder is opened.
+  Letting it go first has a price: on the hard drive, 17 of the 22 sizes had shown after 9
+  s, against 20 for the other extension. It also depends on the disk's scheduler; this was `mq-deadline`.
+- **25, 27 and 30:** separate processes cost processor time and memory of their own. They
+  keep Nautilus responsive (18) and finish sooner where one folder holds most of the
+  files (2).
+- **29:** the change is 2 levels down in the same folder as 20 and 21. The other extension
+  doesn't notice it, so it has nothing to do.
 
 ## Development
 
@@ -175,18 +186,29 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
 - **Sorting.** Nautilus sorts extension columns by comparing their text byte by byte.
   Each size starts with a fixed-width number written in invisible characters.
 - **Processes, not threads.** The Python bindings hold Python's global lock while
-  Nautilus is idle, which starves threads.
-- **Many small folders.** Starting `du` for each costs more than measuring them. When
-  over 16 are waiting, one helper process adds up the small ones together.
-- **One scan at a time on hard drives.** On the simulated drive, 2 to 8 at once took as
-  long for a whole home folder, and showed half its sizes 1 to 2 seconds later.
+  Nautilus is idle, which starves threads unless something wakes Nautilus all the time.
+  The helper is the same file, run by itself.
+- **Order.** The helper goes through each level of a folder in order of inode number,
+  which is roughly how a hard drive stores them. `du` goes directory by directory and
+  needs several times as long for a folder that has grown over the years.
+- **Small folders first.** A quick look at every folder finishes the small ones. The rest
+  is shared out in small pieces between up to 4 processes, as one folder often holds
+  most of the files.
+- **One place at a time on hard drives.** Reading a grown folder in 4 places at once took
+  4 times as long on the simulated drive. If the processor turns out to be what is
+  slow, because the files are in memory or stored in order, others join in. A newer
+  request pauses an older one.
+- **Low priority, not idle.** With idle priority for the processor, nothing got measured
+  while other programs kept every core busy. For the disk it is idle priority.
 - **Dead shares.** A process waiting for one often can't be killed, so nothing more is
-  started on that share until it ends. `du` hangs on a dead share anywhere inside a
-  folder, even an excluded one, so folders with a share inside are measured by the
-  helper, which never touches it.
-- **inotify directly.** Gio's directory monitors cost too much time and memory to have
-  thousands of them.
+  started on that share until it ends. A share inside a local folder is never touched.
+- **What changed meanwhile.** Watches can only be set once a folder's directories are
+  known. So a folder only counts as fully watched after it was measured once more, which
+  happens at once if one of its directories has changed, otherwise at the next click.
+- **inotify directly.** With thousands of directories that needs less time and memory than
+  Gio's monitors.
 - **`update_file_info`, not `update_file_info_full`.** The documented asynchronous
-  method makes Nautilus handle one file at a time and holds up other extensions.
+  method, when it says that work is in progress, makes Nautilus handle one file at a
+  time and holds up other extensions.
 - **No GTK access.** Only the public extension API is used, so changes to Nautilus's
   widgets can't break it.

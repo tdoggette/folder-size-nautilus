@@ -1,8 +1,11 @@
-"""Fill the test disk: make_disk.py MOUNTPOINT TRUTH.json
+"""Fill the test disk: make_disk.py MOUNTPOINT TRUTH.json SEED
 
-home   a home folder: 22 visible folders, 100,000 files, 56 GB, created in random
-       order so that they end up scattered
-many   2,000 folders of 4 to 16 files
+The seed decides how many files each folder has, their sizes and where they end up.
+
+home   a home folder: 22 visible folders, 81,000 files, 47 GB. Folders and files appear in
+       random order, with one file in five deleted and written again, so that they end up
+       as scattered as in a folder that was used for years
+many   2,000 folders of 4 to 16 files, created in random order
 large  8 folders of 25,000 files of 1 kB, created in order
 files  5,000 files and no folders
 
@@ -14,9 +17,10 @@ import os
 import random
 import subprocess
 import sys
+from collections import defaultdict
 
-random.seed(7)
-root, truth_file = sys.argv[1:]
+root, truth_file, seed = sys.argv[1:]
+random.seed(seed)
 plan = {}   # directory: number of files
 
 
@@ -54,13 +58,29 @@ for name, directories, files in (
 for i in range(14):
     tree(f"home/project{i}", random.randint(1, 20), random.randint(5, 120), 3)
 
-for directory in sorted(plan, key=lambda d: (d.count("/"), random.random())):
-    os.makedirs(f"{root}/{directory}")
-jobs = [(directory, i) for directory, count in plan.items() for i in range(count)]
-random.shuffle(jobs)
-scale = 60e9 / len(jobs) / 3.1
-for directory, i in jobs:
-    make(f"{root}/{directory}/file{i}.dat", max(1, int(random.lognormvariate(0, 1.5) * scale)), True)
+count = sum(plan.values())
+scale = 60e9 / count / 3.1
+inside = defaultdict(list)
+for directory in plan:
+    inside[os.path.dirname(directory)].append(directory)
+folders = [directory for directory in plan if os.path.dirname(directory) not in plan]
+files, written = [], []
+while folders or files:
+    if folders and (not files or random.random() < 0.08):
+        directory = folders.pop(random.randrange(len(folders)))
+        os.makedirs(f"{root}/{directory}")
+        folders += inside[directory]
+        files += [f"{root}/{directory}/file{i}.dat" for i in range(plan[directory])]
+        continue
+    chosen = random.randrange(len(files))
+    files[chosen], files[-1] = files[-1], files[chosen]
+    size = max(1, int(random.lognormvariate(0, 1.5) * scale))
+    written.append((files.pop(), size))
+    make(*written[-1], True)
+    if random.random() < 0.2:
+        again = random.choice(written)
+        os.unlink(again[0])
+        make(*again, True)
 
 for i in range(8):
     for j in range(50):

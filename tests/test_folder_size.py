@@ -67,13 +67,13 @@ def test_shares_are_recognised(mounts):
     assert not any(map(mounts.is_remote, ("/", "/proc/1", "/home/me", "/home/me/nas2")))
     assert mounts.shares_inside("/home") == ["/home/me/nas", "/home/me/cloud"]
     assert mounts.shares_inside("/home/me/nas") == []
-    assert mounts.disk("/home/me/nas/x") == ("0:50", True)
+    assert mounts.disk("/home/me/nas/x") == ("0:50", False)
 
 
 def test_each_share_opened_in_nautilus_is_separate(mounts):
     names = {mounts.disk(f"/run/user/1/gvfs/smb-share:server=a,share={name}/x/y")
              for name in "bcb"}
-    assert names == {(f"0:70/smb-share:server=a,share={name}", True) for name in "bc"}
+    assert names == {(f"0:70/smb-share:server=a,share={name}", False) for name in "bc"}
 
 
 def test_disks_inside(mounts):
@@ -100,16 +100,11 @@ def test_spinning_disks_are_recognised(mounts):
 
 
 def test_results_survive_the_trip_from_the_helper():
-    results = [(0, False, ["/a"]), None, (12, True, ["/b\n", "/b\n/c\udcff", "/b\n/ü"]), None]
-    assert fs.unpack(fs.pack(results)) == results
-    assert fs.unpack(b"") == []
-
-
-def test_reading_du_output():
-    read = fs.Scanner._read_du
-    assert read(["/a\nb", "/usb"], (b"10\t/a\nb\x005\t/usb\x00", b"")) == (15, False)
-    assert read(["/a"], (b"10\t/a\x00", b"du: x: Permission denied\n")) == (10, True)
-    assert read(["/a"], (b"", b"du: cannot access")) is None
+    results = [(0, None), (1, (12, True, 5, False, b"/b\n\0/b\n/c\xff"))]
+    data = fs.pack(results)
+    assert fs.unpack(data) == (results, b"")
+    assert fs.unpack(data[:-1]) == (results[:1], data[len(fs.pack(results[:1])):-1])
+    assert fs.unpack(b"") == ([], b"")
 
 
 @pytest.mark.parametrize("content", ["", "[]", "{", '{"/a": 1}', '{"/a": ["x", 1]}', "null"])

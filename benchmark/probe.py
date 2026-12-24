@@ -1,6 +1,6 @@
 """A second Nautilus extension that watches what the one being tested shows.
 
-Looks at the column every 40 ms (100 ms for many folders) and writes to $P_OUT when the
+Looks at the column every 40 ms (100 ms for many folders, or $P_EVERY) and writes to $P_OUT when the
 first, half and all of the $P_N folders in $P_F had a size, and the longest time that
 Nautilus's main loop didn't run ("gap"). With $P_LIVE, logs every change of that one
 folder's text instead."""
@@ -14,8 +14,8 @@ from gi.repository import GLib, GObject, Nautilus
 ATTRIBUTE, FOLDER, OUT = (os.environ[name] for name in ("P_ATTRIBUTE", "P_F", "P_OUT"))
 COUNT, LIVE = int(os.environ["P_N"]), os.environ.get("P_LIVE")
 TICK = 0.02
-# What an extension shows before it has a size, and what it may use as a sort key.
-NOT_YET = ("", "…", "Calculating...")
+EVERY = int(os.environ.get("P_EVERY") or (40 if COUNT < 100 else 100)) // 20   # ticks
+# What an extension may use as a sort key.
 INVISIBLE = "\u2060\u2061\u2062\u2063\u2064"
 
 
@@ -45,7 +45,7 @@ class ZzProbe(GObject.GObject, Nautilus.InfoProvider):
         self.ticks += 1
         if LIVE:
             self.look_at_one(now)
-        elif self.files and self.ticks % (2 if COUNT < 100 else 5) == 0:
+        elif self.files and self.ticks % EVERY == 0:
             self.look_at_all(now)
         self.last = time.monotonic()
         return True
@@ -62,7 +62,7 @@ class ZzProbe(GObject.GObject, Nautilus.InfoProvider):
         files = {path: ref() for path, ref in self.files.items()}
         texts = {path: (file.get_string_attribute(ATTRIBUTE) or "").lstrip(INVISIBLE)
                  for path, file in files.items() if file}
-        done = sum(text not in NOT_YET for text in texts.values())
+        done = sum(any(map(str.isdigit, text)) for text in texts.values())
         before = len(self.times)
         for name, wanted in (("first", 1), ("half", COUNT // 2), ("all", COUNT)):
             if done >= wanted and name not in self.times:

@@ -1,11 +1,11 @@
 #!/bin/bash
 # Compares Nautilus extensions that show folder sizes. See README.md. Needs root.
 #   bench.sh setup DIR    make the sandbox and the test disks (about 3 minutes)
-#   bench.sh run DIR      all measurements, to DIR/results.txt (about 50 minutes)
+#   bench.sh run DIR      all measurements, to DIR/results.txt (about 45 minutes)
 #   bench.sh shares DIR   network share checks, to the screen (about 3 minutes)
 #   bench.sh one DIR PRODUCT ssd|hdd SET KIND SECONDS   a single measurement
 #   bench.sh check DIR    compare the simulated drive with what it should do
-# REPEATS=1 and DISKS=ssd make "run" shorter.
+# REPEATS=1 makes "run" shorter. SEED=... gives "setup" other folders.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/products.sh"
@@ -49,7 +49,9 @@ setup() {
     truncate -s 500G "$WORK/hdd.img"
     mkfs.ext4 -q -E lazy_itable_init=1 -J size=64 "$WORK/hdd.img"
     mount -o loop,noinit_itable "$WORK/hdd.img" "$WORK/mnt"
-    python3 "$HERE/make_disk.py" "$WORK/mnt" "$WORK/truth.json"
+    python3 "$HERE/make_disk.py" "$WORK/mnt" "$WORK/truth.json" \
+        "${SEED:=3296e26dc0f201781d13f4af7fd65422575f3cbb}"
+    echo "$SEED" > "$WORK/seed"
     chown -R 1000:1000 "$WORK/mnt"/{home,many,large,files}
     umount "$WORK/mnt"
     cp --sparse=always "$WORK/hdd.img" "$WORK/ssd.img"
@@ -118,7 +120,7 @@ session() {   # session PRODUCT DISK SET KIND SECONDS FOLDER COUNT
     product "$1"
     chroot "$ROOT" setpriv --reuid 1000 --regid 1000 --clear-groups env PRODUCT="$1" \
         COLUMN="$COLUMN" ATTRIBUTE="$ATTRIBUTE" DISK="$2" DEVICE="$(basename "$device")" \
-        SET="$3" KIND="$4" SECONDS_="$5" FOLDER="$6" COUNT="$7" NUMBER=$number \
+        SET="$3" KIND="$4" SECONDS_="$5" FOLDER="$6" COUNT="$7" NUMBER=$number PROBE_EVERY="${PROBE_EVERY:-}" \
         timeout 110 bash /bench/session.sh 2>&1 | grep "^$1 $2 "
 }
 
@@ -141,7 +143,6 @@ go() {   # go PRODUCT DISK SET KIND SECONDS
         -xdev -type f -print0 | xargs -0 cat > /dev/null 2>&1
     if [ "$4" = busy ]; then
         (for _ in $(seq 300); do [ -s "$ROOT/tmp/run$next/out.opened" ] && break; sleep 0.1; done
-         sleep 3
          fio --name=x --filename="$device" --readonly --direct=1 --ioengine=psync --runtime=6 \
              --time_based --rw=randread --bs=4k --output-format=terse --terse-version=3 |
              awk -F';' -v p="$1 $2 $3 busy" '{print p " other=" $8}') &
@@ -156,10 +157,10 @@ go() {   # go PRODUCT DISK SET KIND SECONDS
 }
 
 run() {
-    local order products home
+    local order products home disk set p
     # shellcheck disable=SC2016
     echo "# $(date -u +%F), Linux $(uname -r), $(nproc) processors," \
-        "Nautilus $(chroot "$ROOT" dpkg-query -Wf '${Version}' nautilus)"
+        "Nautilus $(chroot "$ROOT" dpkg-query -Wf '${Version}' nautilus), seed $(cat "$WORK/seed")"
     for name in $PRODUCTS; do product "$name"; echo "# $name $(sha256sum < "$FILE" | cut -c1-16)"; done
     # Once unmeasured, so that Python has compiled the extensions.
     for name in $PRODUCTS none; do go "$name" ssd files full 1; go "$name" ssd files cost 1; done > /dev/null
@@ -167,35 +168,27 @@ run() {
         order="$PRODUCTS none"
         [ $((repeat % 2)) = 0 ] && order=$(echo "$order" | tr ' ' '\n' | tac | tr '\n' ' ')
         products=${order/none/}
-        for disk in ${DISKS:-ssd hdd}; do
-            home=5
-            [ "$disk" = hdd ] && home=32
+        for disk in ssd hdd; do
+            home=6
+            [ "$disk" = hdd ] && home=40
             for p in $products; do
-                go "$p" "$disk" home full $home
-                go "$p" "$disk" many full 6
-                go "$p" "$disk" large full 5
-            done
-            go none "$disk" home full 4
-            go none "$disk" many full 6
-            for p in $order; do
-                go "$p" "$disk" home cost $home
-                go "$p" "$disk" many cost 6
-                go "$p" "$disk" home busy 9
-            done
-            for p in $products; do
-                go "$p" "$disk" home leave 0
-                go "$p" "$disk" home hidden 9
+                go "$p" $disk home full $home
+                go "$p" $disk many full 12
+                go "$p" $disk large full 6
             done
         done
         for p in $order; do
-            go "$p" ssd files cost 4
-            go "$p" ssd x start 0
+            for set in home many large; do go "$p" ssd $set cost 6; done
+            go "$p" ssd home memory 6
+            go "$p" ssd home busy 9
+            go "$p" hdd home busy 9
             go "$p" ssd live live 0
         done
+        for set in home many large; do go none ssd $set full 5; done
         for p in $products; do
+            go "$p" hdd home leave 0
             go "$p" ssd many hidden 6
-            go "$p" ssd many helpers 4
-            go "$p" ssd home helpers 4
+            go "$p" ssd home loaded 12
         done
     done
 }

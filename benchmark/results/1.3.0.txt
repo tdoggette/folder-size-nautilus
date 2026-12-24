@@ -1,0 +1,243 @@
+# 2026-12-24, Linux 6.18.44-fc-v5705, 4 processors, Nautilus 1:48.0-1ubuntu1, seed 3296e26dc0f201781d13f4af7fd65422575f3cbb
+# folder-size-nautilus 70b55dcc4802a33b
+# show-folder-size-nautilus bf61a2f642770df0
+folder-size-nautilus ssd home full {"t": {"first": 0.208, "half": 0.264, "all": 0.474}, "gap": 0.048, "shown": 22}
+folder-size-nautilus ssd home again {"t": {"first": 0.173, "half": 0.173, "all": 0.173}, "gap": 0.048, "shown": 22}
+folder-size-nautilus ssd home sizes right=22 wrong=0
+folder-size-nautilus ssd many full {"t": {"first": 1.338, "half": 1.338, "all": 1.44}, "gap": 0.174, "shown": 2000}
+folder-size-nautilus ssd many again {"t": {"first": 0.958, "half": 0.958, "all": 0.958}, "gap": 0.147, "shown": 2000}
+folder-size-nautilus ssd many sizes right=2000 wrong=0
+folder-size-nautilus ssd large full {"t": {"first": 0.278, "half": 0.361, "all": 0.485}, "gap": 0.033, "shown": 8}
+folder-size-nautilus ssd large again {"t": {"first": 0.164, "half": 0.164, "all": 0.164}, "gap": 0.044, "shown": 8}
+folder-size-nautilus ssd large sizes right=8 wrong=0
+show-folder-size-nautilus ssd home full {"t": {"first": 0.166, "half": 0.207, "all": 0.623}, "gap": 0.039, "shown": 22}
+show-folder-size-nautilus ssd home again {"t": {"first": 0.173, "half": 0.173, "all": 0.173}, "gap": 0.04, "shown": 22}
+show-folder-size-nautilus ssd home sizes right=22 wrong=0
+show-folder-size-nautilus ssd many full {"t": {"first": 2.074, "half": 2.074, "all": 2.074}, "gap": 0.523, "shown": 2000}
+show-folder-size-nautilus ssd many again {"t": {"first": 2.227, "half": 2.227, "all": 2.227}, "gap": 0.749, "shown": 2000}
+show-folder-size-nautilus ssd many sizes right=2000 wrong=0
+show-folder-size-nautilus ssd large full {"t": {"first": 0.33, "half": 0.33, "all": 0.451}, "gap": 0.04, "shown": 8}
+show-folder-size-nautilus ssd large again {"t": {"first": 0.125, "half": 0.125, "all": 0.125}, "gap": 0.037, "shown": 8}
+show-folder-size-nautilus ssd large sizes right=8 wrong=0
+folder-size-nautilus hdd home full {"t": {"first": 0.33, "half": 1.537, "all": 4.49}, "gap": 0.034, "shown": 22}
+folder-size-nautilus hdd home again {"t": {"first": 0.151, "half": 0.151, "all": 0.252}, "gap": 0.03, "shown": 22}
+folder-size-nautilus hdd home sizes right=22 wrong=0
+folder-size-nautilus hdd many full {"t": {"first": 1.814, "half": 1.948, "all": 2.155}, "gap": 0.165, "shown": 2000}
+folder-size-nautilus hdd many again {"t": {"first": 1.006, "half": 1.006, "all": 1.006}, "gap": 0.162, "shown": 2000}
+folder-size-nautilus hdd many sizes right=2000 wrong=0
+folder-size-nautilus hdd large full {"t": {"first": 0.74, "half": 0.947, "all": 1.231}, "gap": 0.047, "shown": 8}
+folder-size-nautilus hdd large again {"t": {"first": 0.148, "half": 0.148, "all": 0.148}, "gap": 0.03, "shown": 8}
+folder-size-nautilus hdd large sizes right=8 wrong=0
+show-folder-size-nautilus hdd home full {"t": {"first": 0.331, "half": 1.337, "all": 27.955}, "gap": 0.035, "shown": 22}
+show-folder-size-nautilus hdd home again {"t": {"first": 0.181, "half": 0.181, "all": 0.181}, "gap": 0.047, "shown": 22}
+show-folder-size-nautilus hdd home sizes right=22 wrong=0
+show-folder-size-nautilus hdd many full {"t": {"first": 2.578, "half": 2.578, "all": 2.578}, "gap": 0.492, "shown": 2000}
+show-folder-size-nautilus hdd many again {"t": {"first": 2.199, "half": 2.199, "all": 2.199}, "gap": 0.758, "shown": 2000}
+show-folder-size-nautilus hdd many sizes right=2000 wrong=0
+show-folder-size-nautilus hdd large full {"t": {"first": 1.078, "half": 1.078, "all": 1.401}, "gap": 0.052, "shown": 8}
+show-folder-size-nautilus hdd large again {"t": {"first": 0.175, "half": 0.175, "all": 0.175}, "gap": 0.051, "shown": 8}
+show-folder-size-nautilus hdd large sizes right=8 wrong=0
+folder-size-nautilus ssd home cost cpu=63 reads=6302 watches=
+folder-size-nautilus ssd many cost cpu=129 reads=3308 watches=
+folder-size-nautilus ssd large cost cpu=105 reads=2370 watches=
+folder-size-nautilus ssd home memory peak=203.2
+folder-size-nautilus ssd home busy other=36829
+folder-size-nautilus ssd home busy {"t": {"first": 0.196, "half": 0.289, "all": 0.535}, "gap": 0.034, "shown": 22}
+folder-size-nautilus hdd home busy other=88
+folder-size-nautilus hdd home busy {"t": {"first": 0.306, "half": 7.839}, "gap": 0.038, "shown": 17}
+folder-size-nautilus ssd live live shallow delay=0.05
+folder-size-nautilus ssd live live deep delay=0.04
+folder-size-nautilus ssd live live shallow delay=0.04
+folder-size-nautilus ssd live live deep delay=0.04
+folder-size-nautilus ssd live live busycpu=35
+show-folder-size-nautilus ssd home cost cpu=45 reads=6295 watches=
+show-folder-size-nautilus ssd many cost cpu=227 reads=3308 watches=
+show-folder-size-nautilus ssd large cost cpu=82 reads=2376 watches=
+show-folder-size-nautilus ssd home memory peak=192.8
+show-folder-size-nautilus ssd home busy other=37797
+show-folder-size-nautilus ssd home busy {"t": {"first": 0.17, "half": 0.213, "all": 0.664}, "gap": 0.044, "shown": 22}
+show-folder-size-nautilus hdd home busy other=4
+show-folder-size-nautilus hdd home busy {"t": {"first": 0.306, "half": 1.554}, "gap": 0.044, "shown": 20}
+show-folder-size-nautilus ssd live live shallow delay=1.04
+show-folder-size-nautilus ssd live live deep delay=never
+show-folder-size-nautilus ssd live live shallow delay=1.03
+show-folder-size-nautilus ssd live live deep delay=never
+show-folder-size-nautilus ssd live live busycpu=10
+none ssd home cost cpu=13 reads=186 watches=
+none ssd many cost cpu=97 reads=2136 watches=
+none ssd large cost cpu=11 reads=1156 watches=
+none ssd home memory peak=172.7
+none ssd home busy other=38027
+none ssd home busy {"t": {}, "gap": 0.038, "shown": 0}
+none hdd home busy other=89
+none hdd home busy {"t": {}, "gap": 0.034, "shown": 0}
+none ssd live live busycpu=12
+none ssd home full {"t": {}, "gap": 0.047, "shown": 0}
+none ssd many full {"t": {}, "gap": 0.147, "shown": 0}
+none ssd large full {"t": {}, "gap": 0.044, "shown": 0}
+folder-size-nautilus hdd home leave before=2710 after=0
+folder-size-nautilus ssd many hidden cpu=109 reads=2136 columns_['name','size']
+folder-size-nautilus ssd home loaded {"t": {"first": 0.387, "half": 0.508, "all": 1.54}, "gap": 0.08, "shown": 22}
+show-folder-size-nautilus hdd home leave before=1200 after=1159
+show-folder-size-nautilus ssd many hidden cpu=239 reads=3308 columns_['name','size']
+show-folder-size-nautilus ssd home loaded {"t": {"first": 0.467, "half": 0.467, "all": 1.159}, "gap": 0.076, "shown": 22}
+show-folder-size-nautilus ssd home full {"t": {"first": 0.149, "half": 0.19, "all": 0.61}, "gap": 0.034, "shown": 22}
+show-folder-size-nautilus ssd home again {"t": {"first": 0.193, "half": 0.193, "all": 0.193}, "gap": 0.059, "shown": 22}
+show-folder-size-nautilus ssd home sizes right=22 wrong=0
+show-folder-size-nautilus ssd many full {"t": {"first": 2.183, "half": 2.183, "all": 2.183}, "gap": 0.525, "shown": 2000}
+show-folder-size-nautilus ssd many again {"t": {"first": 2.552, "half": 2.552, "all": 2.552}, "gap": 0.922, "shown": 2000}
+show-folder-size-nautilus ssd many sizes right=2000 wrong=0
+show-folder-size-nautilus ssd large full {"t": {"first": 0.379, "half": 0.379, "all": 0.54}, "gap": 0.032, "shown": 8}
+show-folder-size-nautilus ssd large again {"t": {"first": 0.175, "half": 0.175, "all": 0.175}, "gap": 0.048, "shown": 8}
+show-folder-size-nautilus ssd large sizes right=8 wrong=0
+folder-size-nautilus ssd home full {"t": {"first": 0.219, "half": 0.272, "all": 0.494}, "gap": 0.048, "shown": 22}
+folder-size-nautilus ssd home again {"t": {"first": 0.161, "half": 0.161, "all": 0.161}, "gap": 0.038, "shown": 22}
+folder-size-nautilus ssd home sizes right=22 wrong=0
+folder-size-nautilus ssd many full {"t": {"first": 1.33, "half": 1.33, "all": 1.431}, "gap": 0.174, "shown": 2000}
+folder-size-nautilus ssd many again {"t": {"first": 0.974, "half": 0.974, "all": 0.974}, "gap": 0.16, "shown": 2000}
+folder-size-nautilus ssd many sizes right=2000 wrong=0
+folder-size-nautilus ssd large full {"t": {"first": 0.26, "half": 0.384, "all": 0.546}, "gap": 0.051, "shown": 8}
+folder-size-nautilus ssd large again {"t": {"first": 0.176, "half": 0.176, "all": 0.176}, "gap": 0.041, "shown": 8}
+folder-size-nautilus ssd large sizes right=8 wrong=0
+show-folder-size-nautilus hdd home full {"t": {"first": 0.307, "half": 1.315, "all": 28.099}, "gap": 0.043, "shown": 22}
+show-folder-size-nautilus hdd home again {"t": {"first": 0.163, "half": 0.163, "all": 0.163}, "gap": 0.042, "shown": 22}
+show-folder-size-nautilus hdd home sizes right=22 wrong=0
+show-folder-size-nautilus hdd many full {"t": {"first": 2.398, "half": 2.398, "all": 2.521}, "gap": 0.46, "shown": 2000}
+show-folder-size-nautilus hdd many again {"t": {"first": 2.194, "half": 2.194, "all": 2.194}, "gap": 0.764, "shown": 2000}
+show-folder-size-nautilus hdd many sizes right=2000 wrong=0
+show-folder-size-nautilus hdd large full {"t": {"first": 0.946, "half": 0.986, "all": 1.228}, "gap": 0.044, "shown": 8}
+show-folder-size-nautilus hdd large again {"t": {"first": 0.167, "half": 0.167, "all": 0.167}, "gap": 0.046, "shown": 8}
+show-folder-size-nautilus hdd large sizes right=8 wrong=0
+folder-size-nautilus hdd home full {"t": {"first": 0.339, "half": 1.507, "all": 4.499}, "gap": 0.038, "shown": 22}
+folder-size-nautilus hdd home again {"t": {"first": 0.162, "half": 0.162, "all": 0.257}, "gap": 0.04, "shown": 22}
+folder-size-nautilus hdd home sizes right=22 wrong=0
+folder-size-nautilus hdd many full {"t": {"first": 1.805, "half": 1.945, "all": 2.25}, "gap": 0.157, "shown": 2000}
+folder-size-nautilus hdd many again {"t": {"first": 0.981, "half": 0.981, "all": 0.981}, "gap": 0.147, "shown": 2000}
+folder-size-nautilus hdd many sizes right=2000 wrong=0
+folder-size-nautilus hdd large full {"t": {"first": 0.745, "half": 0.991, "all": 1.277}, "gap": 0.037, "shown": 8}
+folder-size-nautilus hdd large again {"t": {"first": 0.125, "half": 0.125, "all": 0.125}, "gap": 0.036, "shown": 8}
+folder-size-nautilus hdd large sizes right=8 wrong=0
+none ssd home cost cpu=14 reads=186 watches=
+none ssd many cost cpu=99 reads=2136 watches=
+none ssd large cost cpu=12 reads=1156 watches=
+none ssd home memory peak=172.5
+none ssd home busy other=38615
+none ssd home busy {"t": {}, "gap": 0.05, "shown": 0}
+none hdd home busy other=89
+none hdd home busy {"t": {}, "gap": 0.05, "shown": 0}
+none ssd live live busycpu=9
+show-folder-size-nautilus ssd home cost cpu=47 reads=6295 watches=
+show-folder-size-nautilus ssd many cost cpu=238 reads=3308 watches=
+show-folder-size-nautilus ssd large cost cpu=85 reads=2376 watches=
+show-folder-size-nautilus ssd home memory peak=192.1
+show-folder-size-nautilus ssd home busy other=37537
+show-folder-size-nautilus ssd home busy {"t": {"first": 0.145, "half": 0.186, "all": 0.684}, "gap": 0.033, "shown": 22}
+show-folder-size-nautilus hdd home busy other=3
+show-folder-size-nautilus hdd home busy {"t": {"first": 0.306, "half": 1.552}, "gap": 0.047, "shown": 20}
+show-folder-size-nautilus ssd live live shallow delay=1.03
+show-folder-size-nautilus ssd live live deep delay=never
+show-folder-size-nautilus ssd live live shallow delay=1.04
+show-folder-size-nautilus ssd live live deep delay=never
+show-folder-size-nautilus ssd live live busycpu=12
+folder-size-nautilus ssd home cost cpu=65 reads=6292 watches=
+folder-size-nautilus ssd many cost cpu=127 reads=3308 watches=
+folder-size-nautilus ssd large cost cpu=102 reads=2370 watches=
+folder-size-nautilus ssd home memory peak=203.8
+folder-size-nautilus ssd home busy other=37886
+folder-size-nautilus ssd home busy {"t": {"first": 0.191, "half": 0.245, "all": 0.502}, "gap": 0.035, "shown": 22}
+folder-size-nautilus hdd home busy other=88
+folder-size-nautilus hdd home busy {"t": {"first": 0.341, "half": 7.827}, "gap": 0.046, "shown": 17}
+folder-size-nautilus ssd live live shallow delay=0.04
+folder-size-nautilus ssd live live deep delay=0.03
+folder-size-nautilus ssd live live shallow delay=0.04
+folder-size-nautilus ssd live live deep delay=0.03
+folder-size-nautilus ssd live live busycpu=33
+none ssd home full {"t": {}, "gap": 0.04, "shown": 0}
+none ssd many full {"t": {}, "gap": 0.138, "shown": 0}
+none ssd large full {"t": {}, "gap": 0.043, "shown": 0}
+show-folder-size-nautilus hdd home leave before=1197 after=1146
+show-folder-size-nautilus ssd many hidden cpu=233 reads=3308 columns_['name','size']
+show-folder-size-nautilus ssd home loaded {"t": {"first": 0.405, "half": 0.448, "all": 1.021}, "gap": 0.095, "shown": 22}
+folder-size-nautilus hdd home leave before=2866 after=0
+folder-size-nautilus ssd many hidden cpu=115 reads=2136 columns_['name','size']
+folder-size-nautilus ssd home loaded {"t": {"first": 0.337, "half": 0.59, "all": 1.901}, "gap": 0.06, "shown": 22}
+folder-size-nautilus ssd home full {"t": {"first": 0.218, "half": 0.274, "all": 0.489}, "gap": 0.043, "shown": 22}
+folder-size-nautilus ssd home again {"t": {"first": 0.148, "half": 0.148, "all": 0.148}, "gap": 0.034, "shown": 22}
+folder-size-nautilus ssd home sizes right=22 wrong=0
+folder-size-nautilus ssd many full {"t": {"first": 1.349, "half": 1.349, "all": 1.349}, "gap": 0.17, "shown": 2000}
+folder-size-nautilus ssd many again {"t": {"first": 1.024, "half": 1.024, "all": 1.024}, "gap": 0.155, "shown": 2000}
+folder-size-nautilus ssd many sizes right=2000 wrong=0
+folder-size-nautilus ssd large full {"t": {"first": 0.254, "half": 0.379, "all": 0.544}, "gap": 0.046, "shown": 8}
+folder-size-nautilus ssd large again {"t": {"first": 0.16, "half": 0.16, "all": 0.16}, "gap": 0.029, "shown": 8}
+folder-size-nautilus ssd large sizes right=8 wrong=0
+show-folder-size-nautilus ssd home full {"t": {"first": 0.195, "half": 0.195, "all": 0.691}, "gap": 0.033, "shown": 22}
+show-folder-size-nautilus ssd home again {"t": {"first": 0.171, "half": 0.171, "all": 0.171}, "gap": 0.041, "shown": 22}
+show-folder-size-nautilus ssd home sizes right=22 wrong=0
+show-folder-size-nautilus ssd many full {"t": {"first": 2.152, "half": 2.152, "all": 2.266}, "gap": 0.564, "shown": 2000}
+show-folder-size-nautilus ssd many again {"t": {"first": 1.782, "half": 1.782, "all": 1.782}, "gap": 0.847, "shown": 2000}
+show-folder-size-nautilus ssd many sizes right=2000 wrong=0
+show-folder-size-nautilus ssd large full {"t": {"first": 0.366, "half": 0.366, "all": 0.487}, "gap": 0.038, "shown": 8}
+show-folder-size-nautilus ssd large again {"t": {"first": 0.182, "half": 0.182, "all": 0.182}, "gap": 0.049, "shown": 8}
+show-folder-size-nautilus ssd large sizes right=8 wrong=0
+folder-size-nautilus hdd home full {"t": {"first": 0.317, "half": 1.529, "all": 4.177}, "gap": 0.046, "shown": 22}
+folder-size-nautilus hdd home again {"t": {"first": 0.168, "half": 0.168, "all": 0.268}, "gap": 0.047, "shown": 22}
+folder-size-nautilus hdd home sizes right=22 wrong=0
+folder-size-nautilus hdd many full {"t": {"first": 1.819, "half": 1.954, "all": 2.266}, "gap": 0.16, "shown": 2000}
+folder-size-nautilus hdd many again {"t": {"first": 0.986, "half": 0.986, "all": 0.986}, "gap": 0.158, "shown": 2000}
+folder-size-nautilus hdd many sizes right=2000 wrong=0
+folder-size-nautilus hdd large full {"t": {"first": 0.747, "half": 0.992, "all": 1.276}, "gap": 0.034, "shown": 8}
+folder-size-nautilus hdd large again {"t": {"first": 0.188, "half": 0.188, "all": 0.188}, "gap": 0.069, "shown": 8}
+folder-size-nautilus hdd large sizes right=8 wrong=0
+show-folder-size-nautilus hdd home full {"t": {"first": 0.319, "half": 1.37, "all": 27.726}, "gap": 0.048, "shown": 22}
+show-folder-size-nautilus hdd home again {"t": {"first": 0.16, "half": 0.16, "all": 0.16}, "gap": 0.038, "shown": 22}
+show-folder-size-nautilus hdd home sizes right=22 wrong=0
+show-folder-size-nautilus hdd many full {"t": {"first": 2.659, "half": 2.659, "all": 2.659}, "gap": 0.505, "shown": 2000}
+show-folder-size-nautilus hdd many again {"t": {"first": 2.205, "half": 2.205, "all": 2.205}, "gap": 0.78, "shown": 2000}
+show-folder-size-nautilus hdd many sizes right=2000 wrong=0
+show-folder-size-nautilus hdd large full {"t": {"first": 1.113, "half": 1.154, "all": 1.398}, "gap": 0.045, "shown": 8}
+show-folder-size-nautilus hdd large again {"t": {"first": 0.171, "half": 0.171, "all": 0.171}, "gap": 0.052, "shown": 8}
+show-folder-size-nautilus hdd large sizes right=8 wrong=0
+folder-size-nautilus ssd home cost cpu=81 reads=6292 watches=
+folder-size-nautilus ssd many cost cpu=154 reads=3308 watches=
+folder-size-nautilus ssd large cost cpu=112 reads=2370 watches=
+folder-size-nautilus ssd home memory peak=202.8
+folder-size-nautilus ssd home busy other=36265
+folder-size-nautilus ssd home busy {"t": {"first": 0.198, "half": 0.293, "all": 0.566}, "gap": 0.036, "shown": 22}
+folder-size-nautilus hdd home busy other=87
+folder-size-nautilus hdd home busy {"t": {"first": 0.369, "half": 7.876}, "gap": 0.058, "shown": 17}
+folder-size-nautilus ssd live live shallow delay=0.04
+folder-size-nautilus ssd live live deep delay=0.05
+folder-size-nautilus ssd live live shallow delay=0.03
+folder-size-nautilus ssd live live deep delay=0.04
+folder-size-nautilus ssd live live busycpu=44
+show-folder-size-nautilus ssd home cost cpu=48 reads=6295 watches=
+show-folder-size-nautilus ssd many cost cpu=260 reads=3308 watches=
+show-folder-size-nautilus ssd large cost cpu=90 reads=2376 watches=
+show-folder-size-nautilus ssd home memory peak=192.0
+show-folder-size-nautilus ssd home busy other=37738
+show-folder-size-nautilus ssd home busy {"t": {"first": 0.175, "half": 0.216, "all": 0.713}, "gap": 0.049, "shown": 22}
+show-folder-size-nautilus hdd home busy other=4
+show-folder-size-nautilus hdd home busy {"t": {"first": 0.316, "half": 1.566}, "gap": 0.056, "shown": 20}
+show-folder-size-nautilus ssd live live shallow delay=1.03
+show-folder-size-nautilus ssd live live deep delay=never
+show-folder-size-nautilus ssd live live shallow delay=1.04
+show-folder-size-nautilus ssd live live deep delay=never
+show-folder-size-nautilus ssd live live busycpu=13
+none ssd home cost cpu=13 reads=186 watches=
+none ssd many cost cpu=111 reads=2136 watches=
+none ssd large cost cpu=13 reads=1156 watches=
+none ssd home memory peak=172.2
+none ssd home busy other=38028
+none ssd home busy {"t": {}, "gap": 0.036, "shown": 0}
+none hdd home busy other=89
+none hdd home busy {"t": {}, "gap": 0.05, "shown": 0}
+none ssd live live busycpu=13
+none ssd home full {"t": {}, "gap": 0.041, "shown": 0}
+none ssd many full {"t": {}, "gap": 0.155, "shown": 0}
+none ssd large full {"t": {}, "gap": 0.039, "shown": 0}
+folder-size-nautilus hdd home leave before=2871 after=0
+folder-size-nautilus ssd many hidden cpu=117 reads=2136 columns_['name','size']
+folder-size-nautilus ssd home loaded {"t": {"first": 0.277, "half": 0.556, "all": 2.037}, "gap": 0.059, "shown": 22}
+show-folder-size-nautilus hdd home leave before=1165 after=1163
+show-folder-size-nautilus ssd many hidden cpu=238 reads=3308 columns_['name','size']
+show-folder-size-nautilus ssd home loaded {"t": {"first": 0.284, "half": 0.374, "all": 1.101}, "gap": 0.059, "shown": 22}

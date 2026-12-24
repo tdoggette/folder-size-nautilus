@@ -14,34 +14,54 @@ licensed: take what you like.
 
 It needs root on a Linux machine you don't mind experimenting on, best a virtual one: it
 mounts things, sets up loop devices and empties the disk cache before every measurement.
-It also needs `debootstrap`, `gcc`, `pkg-config`, the headers of libfuse3, `fio`, `python3`
-and about 3 GB of disk space.
+It also needs `debootstrap`, `gcc`, `pkg-config`, the headers of libfuse3, `fio`, `python3`,
+`losetup`, `mkfs.ext4`, coreutils 9.2 or later and about 3 GB of disk space.
 
 ```bash
 git clone https://github.com/tdoggette/folder-size-nautilus
 git clone https://github.com/doggylover314/show-folder-size-nautilus
+git -C show-folder-size-nautilus checkout 3296e26   # 1.2.0, the version in the results
 cd folder-size-nautilus/benchmark
 sudo ./bench.sh setup /var/tmp/bench
 sudo ./bench.sh run /var/tmp/bench
 ```
 
-`run` takes about an hour. `REPEATS=1` makes that about 20 minutes, and `DISKS=ssd` less
-still. To measure other versions, point `FOLDER_SIZE` or `SHOW_FOLDER_SIZE` at the
-extension's file (`sudo SHOW_FOLDER_SIZE=... ./bench.sh run ...`). To add another
+`run` takes about 45 minutes, or a third of that with `REPEATS=1`. `SEED=anything`
+with `setup` makes different folders. To measure other versions, point `FOLDER_SIZE` or
+`SHOW_FOLDER_SIZE` at the extension's file
+(`sudo SHOW_FOLDER_SIZE=... ./bench.sh run ...`). To add another
 extension, see [products.sh](products.sh).
 
 ```bash
-sudo ./bench.sh one /var/tmp/bench folder-size-nautilus hdd home full 32   # one measurement
+sudo ./bench.sh one /var/tmp/bench folder-size-nautilus hdd home full 40   # one measurement
 sudo ./bench.sh shares /var/tmp/bench      # network shares
 sudo ./bench.sh check /var/tmp/bench       # is the simulated drive behaving?
-python3 table.py results/2026-12-24.txt            # the main README's table
-python3 table.py --details results/2026-12-24.txt  # with the spread of every measurement
+python3 table.py results/1.3.0.txt            # the main README's table
+python3 table.py --details results/1.3.0.txt  # with the spread of every measurement
 ```
+
+If `debootstrap` can't find Ubuntu 25.04, put
+`MIRROR=http://old-releases.ubuntu.com/ubuntu` in front of `setup`.
 
 Leave the machine alone while it runs. To clean up, delete the directory once nothing in
 it is mounted (`mount | grep bench`).
 
 ## What is measured
+
+The 30 rows follow a rule, so that nobody picks them:
+
+1. What a user waits for: the first and the last size, for every kind of folder, on both
+   disks; then, on the SSD, the last size after a restart and on a busy machine, the longest
+   freeze, and live changes.
+2. What it costs: the speed left for other programs, on both disks; reads after leaving, on
+   the hard drive, as everything is done before that on the SSD; and, on the SSD, processor
+   time for every kind of folder, while hidden and while something keeps changing, and
+   memory.
+
+The folders are new to both programs. They are made from a seed, and the published run
+uses one that neither project chose: the full ID of the commit that is
+show-folder-size-nautilus 1.2.0. No version of ours had seen that disk before the
+published run.
 
 Nautilus 48.0 runs in an Ubuntu 25.04 sandbox on a virtual screen, in list view, with the
 column on. Every measurement starts a new Nautilus with new settings and an empty cache of
@@ -50,14 +70,14 @@ folders are cold. Products take turns, and every other round goes in reverse ord
 
 | Kind | What it does |
 |---|---|
-| `full` | Opens the folder and notes when the first, half and all of the sizes show, and the longest time Nautilus's main loop stood still. Then restarts Nautilus (`again`). |
-| `cost` | Processor time (`cpu`, in 1/100 s, helper processes included), disk reads, memory (`mem`, in kB, proportional share), inotify watches and size of the saved sizes. |
-| `busy` | Random 4 kB reads per second that `fio` gets for 6 s, from 3 s after opening the home folder. |
+| `full` | Opens the folder and notes when the first, half and all of the sizes show, and the longest time Nautilus's main loop stood still. Then restarts Nautilus (`again`), at least 15 s after opening the folder, so that both have saved their sizes. The disk cache isn't emptied for that. |
+| `loaded` | `full` while a loop runs on every processor core. |
+| `cost` | Processor time (`cpu`, in 1/100 s, helper processes included), disk reads and inotify watches. |
+| `busy` | Random 4 kB reads per second that `fio` gets for 6 s, from when the home folder is opened. |
 | `leave` | Disk reads in the 6 s after leaving the folder, 1.5 s having passed. |
 | `hidden` | `cost` with the column turned off. |
-| `helpers` | The most memory all child processes had at once. |
-| `live` | How long a new file 1 and 12 levels down takes to show, in a folder with 130 directories; processor time while a file is changed 10 times a second for 20 s; and then idle for 15 s. |
-| `start` | Time until Nautilus's window shows. |
+| `memory` | The most memory, in MB, that Nautilus and all its helper processes had at once (proportional share). |
+| `live` | How long a new file 1 and 12 levels down takes to show, in a folder with 130 directories; processor time while a file is changed 10 times a second for 20 s. |
 | `sizes` | How many of the sizes shown agree with `du`. |
 
 `shares` checks behaviour rather than speed: a share made by [share.c](share.c) that
@@ -66,9 +86,16 @@ inside a local folder (`inside`), and a Samba server opened as `smb://` that is 
 frozen (`smb`). `gap` says whether Nautilus froze with it. `shown` counts files too if the
 extension gives them a size.
 
-[make_disk.py](make_disk.py) describes the folders. Two extensions run in `full` and
-`live`: the one being measured and [probe.py](probe.py), which watches it. The probe is
-left out of the other kinds, because it loads Python by itself and would hide that cost.
+[make_disk.py](make_disk.py) makes the folders:
+
+- **home:** 22 visible folders with 81,000 files and 47 GB, half of it in one. Folders and
+  files are created in random order and one file in five is replaced, so that they end up
+  scattered like in a folder that has been used for years.
+- **many:** 2,000 folders of 4 to 16 files, created in random order.
+- **large:** 8 folders of 25,000 files of 1 kB, stored in order.
+
+Two extensions run where times are measured: the one being tested and
+[probe.py](probe.py), which watches it. The probe is left out where cost is measured, because it loads Python by itself and would hide that.
 
 **The SSD** is a loop device on the machine's own disk, so it is only as fast as that.
 **The HDD** is [hdd.c](hdd.c): a FUSE filesystem with one file, on which a loop device is
@@ -87,29 +114,31 @@ firmware.
 
 - **Three runs, one virtual machine, one Nautilus version.** Differences below about
   0.1 s mean nothing.
-- **The home folder is invented.** How scattered the files are decides much on a hard
-  drive, and ours were created in random order rather than used for years.
+- **The folders are invented.** How scattered the files are decides much on a hard
+  drive.
 - **`busy` depends on the I/O scheduler.** `mq-deadline` honours idle priority. With
   `none` it would do nothing.
 - **`live` uses a folder with 130 directories.** show-folder-size-nautilus watches
   folders with up to 32 at every level, so it would see the deep change in a smaller one.
+- **The probe runs inside Nautilus**, in the same Python as show-folder-size-nautilus's
+  threads. Looking 5 times less often changed their time for the 2,000 small folders from
+  2.04 to 2.10 s, so it doesn't seem to matter.
+- **`one` doesn't warm up.** The first time it includes compiling the extensions.
 - **Watching costs memory in the kernel** that isn't counted: around 1 kB for each
   directory.
-- **We chose what to measure**, before seeing the results of the version measured, but
-  knowing both programs. Tell us what is missing.
 
-Mistakes we made, in case they save you time: a probe that kept references to Nautilus's
-files made it look as if neither extension stopped after leaving a folder. A "plain"
-Nautilus that had the probe in it made both seem to need 2 MB rather than 20. And
-show-folder-size-nautilus turns its column on at first start, so to measure with it hidden
-the file that says it has done so must be there.
+Pitfalls, in case they save you time:
+
+- Restarting Nautilus before show-folder-size-nautilus has saved its sizes makes it look
+  slower after a restart than it is. Hence the 15 s above.
+- A probe that kept references to Nautilus's files made it look as if neither extension
+  stopped after leaving a folder.
+- A "plain" Nautilus that had the probe in it made both seem to need 2 MB rather than 20.
+- show-folder-size-nautilus turns its column on at first start, so to measure with it
+  hidden the file that says it has done so must be there.
 
 ## Results
 
-[results/2026-12-24.txt](results/2026-12-24.txt) has every measurement behind the main
-README, with checksums of both extensions. A line is product, disk, folder, kind and
-values. `none` is Nautilus without an extension.
-
-[results/2026-12-24-repeat.txt](results/2026-12-24-repeat.txt) is a single round of the
-published scripts in a sandbox made from nothing. Everything came out the same way round,
-apart from ties. Saved sizes are smaller there only because the folders have shorter paths.
+[results/1.3.0.txt](results/1.3.0.txt) has every measurement behind the main README, with
+checksums of both extensions. A line is product, disk, folder, kind and values. `none` is
+Nautilus without an extension.

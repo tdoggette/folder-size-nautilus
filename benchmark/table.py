@@ -51,63 +51,48 @@ def number(value):
 
 
 def rows(values):
-    """(disk, what, format, measurement, added): the 40 rows. Added to what Nautilus
-    needs without an extension: True, or the measurement of that if it is another."""
+    """(disk, what, format, measurement, added): the 30 rows. What a user waits for comes
+    first, for every kind of folder on both disks, then what it costs. Added to what
+    Nautilus needs without an extension: True, or the measurement of that if it is
+    another."""
 
     def alone(form, *key):
         found = values.get((*key, NONE))
         return f" (alone: {form(statistics.median(found))})" if found else ""
 
-    small = "2,000 small folders"
+    folders = (("home", "Home folder"), ("many", "2,000 small folders"),
+               ("large", "8 folders of 25,000 files"))
     for disk in ("ssd", "hdd"):
-        for what, key in (
-                ("Home folder: first size", ("home", "full", "first")),
-                ("Home folder: half the sizes", ("home", "full", "half")),
-                ("Home folder: all sizes", ("home", "full", "all")),
-                ("Home folder: all, after restarting Nautilus", ("home", "again", "all")),
-                (f"{small}: all sizes", ("many", "full", "all")),
-                (f"{small}: all, after restarting Nautilus", ("many", "again", "all")),
-                ("8 folders of 25,000 files: all sizes", ("large", "full", "all")),
-                ("Home folder: longest freeze", ("home", "full", "gap")),
-                (f"{small}: longest freeze", ("many", "full", "gap"))):
-            if key[2] == "gap":
-                what += alone(seconds, disk, *key)
-            yield disk, what, seconds, (disk, *key), None
+        for name, folder in folders:
+            yield disk, f"{folder}: first size", seconds, (disk, name, "full", "first"), None
+            yield disk, f"{folder}: all sizes", seconds, (disk, name, "full", "all"), None
+    for name, folder in folders:
+        yield ("ssd", f"{folder}: all, after restarting Nautilus", seconds,
+               ("ssd", name, "again", "all"), None)
+    yield ("ssd", "Home folder: all sizes while every processor core is busy", seconds,
+           ("ssd", "home", "loaded", "all"), None)
+    for name, folder in folders:
+        key = ("ssd", name, "full", "gap")
+        yield "ssd", f"{folder}: longest freeze" + alone(seconds, *key), seconds, key, None
+    yield ("ssd", "Time for a change 1 level down to show", seconds,
+           ("ssd", "live", "live", "shallow delay"), None)
+    yield ("ssd", "Time for a change 12 levels down to show", seconds,
+           ("ssd", "live", "live", "deep delay"), None)
+    for disk in ("ssd", "hdd"):
         key = (disk, "home", "busy", "other")
-        yield (disk, "Another program's reads per second meanwhile" + alone(number, *key),
-               number, key, None)
-        for name, what in (("home", "Home folder"), ("many", small)):
-            yield (disk, f"{what}: processor time added", processor,
-                   (disk, name, "cost", "cpu"), True)
-        yield (disk, "Disk reads in the 6 s after leaving the home folder", number,
-               (disk, "home", "leave", "after"), None)
-        yield (disk, "Disk reads added with the column hidden", number,
-               (disk, "home", "hidden", "reads"), (disk, "home", "cost", "reads"))
-    megabytes = "{:.0f} MB".format
-    for what, form, key, added in (
-            ("5,000 plain files: processor time added", processor,
-             ("files", "cost", "cpu"), True),
-            (f"{small}, column hidden: processor time added", processor,
-             ("many", "hidden", "cpu"), ("ssd", "many", "cost", "cpu")),
-            ("A file inside changing 10 times a second for 20 s: processor time added",
-             processor, ("live", "live", "busycpu"), True),
-            ("Idle for 15 s: processor time added", processor,
-             ("live", "live", "idlecpu"), True),
-            ("Home folder: memory added", lambda kb: megabytes(kb / 1024),
-             ("home", "cost", "mem"), True),
-            (f"{small}: memory added", lambda kb: megabytes(kb / 1024),
-             ("many", "cost", "mem"), True),
-            ("Helper processes: most memory at once", megabytes,
-             ("many", "helpers", "peak"), None),
-            ("Time for a change 1 level down to show", seconds,
-             ("live", "live", "shallow delay"), None),
-            ("Time for a change 12 levels down to show", seconds,
-             ("live", "live", "deep delay"), None),
-            ("Home folder: directories watched", number, ("home", "cost", "watches"), True),
-            (f"{small}: saved sizes on disk", lambda size: f"{size / 1000:.0f} kB",
-             ("many", "cost", "cache"), None),
-            ("Nautilus start-up time added", seconds, ("x", "start", "t"), True)):
-        yield "any", what, form, ("ssd", *key), added
+        yield (disk, "Home folder: reads per second left for another program"
+               + alone(number, *key), number, key, None)
+    yield ("hdd", "Disk reads in the 6 s after leaving the home folder", number,
+           ("hdd", "home", "leave", "after"), None)
+    for name, folder in folders:
+        yield ("ssd", f"{folder}: processor time added", processor,
+               ("ssd", name, "cost", "cpu"), True)
+    yield ("ssd", "2,000 small folders, column hidden: processor time added", processor,
+           ("ssd", "many", "hidden", "cpu"), ("ssd", "many", "cost", "cpu"))
+    yield ("ssd", "A file inside changing 10 times a second for 20 s: processor time added",
+           processor, ("ssd", "live", "live", "busycpu"), True)
+    yield ("ssd", "Home folder: most memory added, helper processes included",
+           "{:.0f} MB".format, ("ssd", "home", "memory", "peak"), True)
 
 
 def table(values):
@@ -127,8 +112,7 @@ def table(values):
                 continue
             value = median(key, product)
             cells.append(form(max(0, value - median(base, NONE)) if base else value))
-        disk = "Any" if disk == "any" else disk.upper()
-        print(f"| {index} | {disk} | {what} |", " | ".join(cells), "|")
+        print(f"| {index} | {disk.upper()} | {what} |", " | ".join(cells), "|")
 
 
 def details(values):
@@ -146,7 +130,10 @@ def sizes(truth_file, name, texts_file):
     units = {"bytes": 1, "byte": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9}
     right = 0
     for path, text in texts.items():
-        shown, unit = re.match(r"([\d.,]+)\W*(\w+)", text).groups()
+        size = re.match(r"([\d.,]+)\W*(\w+)", text)
+        if not size:
+            continue   # it says that it failed
+        shown, unit = size.groups()
         off = abs(float(shown) * units[unit] - truth[path.rpartition("/")[2]])
         right += off <= max(units[unit] * 0.051, 1)
     print(f"right={right} wrong={len(texts) - right}")

@@ -4,12 +4,12 @@
 # shellcheck disable=SC2153
 # From bench.sh: PRODUCT COLUMN ATTRIBUTE DISK DEVICE SET KIND SECONDS_ FOLDER COUNT NUMBER
 R=/tmp/run$NUMBER
-export P_ATTRIBUTE=$ATTRIBUTE P_F=$FOLDER P_N=$COUNT P_OUT=$R/out
+export P_EVERY=${PROBE_EVERY:-} P_ATTRIBUTE=$ATTRIBUTE P_F=$FOLDER P_N=$COUNT P_OUT=$R/out
 [ "$KIND" = live ] && export P_LIVE=$FOLDER/d
 
 if [ -z "$INSIDE" ]; then
     # The probe loads Python by itself, so it is left out where cost is measured.
-    case $KIND in full | live | share | dead | inside | smb) home=probe ;; *) home=plain ;; esac
+    case $KIND in full | loaded | busy | live | share | dead | inside | smb) home=probe ;; *) home=plain ;; esac
     export HOME=/tmp/home/$PRODUCT-$home DISPLAY=:$NUMBER XDG_RUNTIME_DIR=$R/runtime \
         XDG_CONFIG_HOME=$R/config XDG_CACHE_HOME=$R/cache LC_ALL=C.UTF-8 \
         GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 INSIDE=1
@@ -36,13 +36,7 @@ open_folder() {
 }
 # In hundredths of a second, with the processes it has waited for.
 processor() { cut -d')' -f2 /proc/$pid/stat | awk '{print $12+$13+$14+$15}'; }
-memory() { awk '/^Pss:/{print $2}' /proc/$pid/smaps_rollup; }
-watches() { cat /proc/$pid/fdinfo/* 2> /dev/null | grep -c ^inotify; }
 reads() { awk '{print $1}' "/sys/block/$DEVICE/stat"; }
-saved() {
-    find "$XDG_CACHE_HOME" -path '*size*' -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}'
-}
-
 set_() { gsettings set "org.gnome.nautilus.$1" "$2" "$3"; }
 columns="['name','size','$COLUMN']"
 [ "$KIND" = hidden ] || [ -z "$COLUMN" ] && columns="['name','size']"
@@ -55,24 +49,33 @@ full)   # how long sizes take, then again after restarting Nautilus
     start; open_folder; sleep "$SECONDS_"
     say "$(cat "$P_OUT")"
     if [ "$PRODUCT" != none ]; then
+        # Sizes are saved 3 s after the first in one extension and 10 s in the other.
+        [ "$SECONDS_" -ge 15 ] || sleep $((15 - SECONDS_))
         quit; sleep 1
         export P_OUT=$R/again
         start; open_folder; sleep 5
         KIND=again say "$(cat "$P_OUT")"
     fi ;;
+loaded) # the same while other programs keep every processor busy
+    start
+    for _ in $(seq "$(nproc)"); do python3 -c "while True: pass" & done
+    loops=$(jobs -p | grep -vx "$pid")
+    sleep 1; open_folder; sleep "$SECONDS_"
+    # shellcheck disable=SC2086
+    kill $loops
+    say "$(cat "$P_OUT")" ;;
 cost)
     start; p=$(processor); r=$(reads)
     open_folder; sleep "$SECONDS_"
-    line="cpu=$(($(processor) - p)) reads=$(($(reads) - r)) mem=$(memory) watches=$(watches)"
-    [ "$PRODUCT" = none ] || sleep 8   # both save sizes a little later
-    say "$line cache=$(saved)" ;;
+    say "cpu=$(($(processor) - p)) reads=$(($(reads) - r)) watches=$(watches)" ;;
 hidden)
     start; p=$(processor); r=$(reads)
     open_folder; sleep "$SECONDS_"
     say "cpu=$(($(processor) - p)) reads=$(($(reads) - r))" \
         "columns_$(gsettings get org.gnome.nautilus.list-view default-visible-columns | tr -d ' ')" ;;
 busy)   # bench.sh reads the disk meanwhile
-    start; open_folder; sleep 11 ;;
+    start; open_folder; sleep 9
+    say "$(cat "$P_OUT")" ;;
 leave)  # go to the empty home folder, by its place in the sidebar, after 3 seconds
     start; r=$(reads)
     open_folder; sleep 3; r1=$(reads)
@@ -80,18 +83,9 @@ leave)  # go to the empty home folder, by its place in the sidebar, after 3 seco
     sleep 1.5; r2=$(reads); sleep 6
     say "before=$((r1 - r)) after=$(($(reads) - r2))"
     import -window root "$R/screen.png" ;;
-helpers)
+memory)
     start; open_folder
     say "peak=$(python3 /bench/peak.py $pid "$SECONDS_")" ;;
-start)
-    for _ in 1 2 3; do
-        a=$(now)
-        nautilus "$R/empty" > "$R/log" 2>&1 & pid=$!
-        xdotool search --sync --onlyvisible --name empty > /dev/null
-        b=$(now)
-        say "t=$(python3 -c "print(round($b - $a, 3))")"
-        sleep 0.5; quit
-    done ;;
 live)
     deep=$FOLDER/d/1/2/3/4/5/6/7/8/9/10/11
     mkdir -p "$deep"
@@ -103,16 +97,14 @@ live)
             [ $where = deep ] && directory=$deep
             a=$(now)
             truncate -s "${a%.*}000" "$directory/new$RANDOM"
-            sleep 7
+            sleep 4
             say "$where delay=$(awk -v a="$a" '$1 > a {printf "%.2f", $1 - a; found = 1; exit}
                 END {if (!found) print "never"}' "$P_OUT.live")"
         done
     fi
     p=$(processor)
     for k in $(seq 200); do echo "$k" >> "$FOLDER/d/x1/y/f"; sleep 0.1; done
-    say "busycpu=$(($(processor) - p))"
-    sleep 3; p=$(processor); sleep 15
-    say "idlecpu=$(($(processor) - p))" ;;
+    say "busycpu=$(($(processor) - p))" ;;
 share)  # a network share that answers
     start; open_folder; sleep 5; say "$(cat "$P_OUT")" ;;
 dead)   # one that stops answering, while folders in it are clicked
