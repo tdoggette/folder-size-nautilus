@@ -1,0 +1,93 @@
+"""Unit tests for the parts that need no files or processes."""
+
+import random
+
+import pytest
+
+import folder_size as fs
+
+MOUNTINFO = rb"""1 0 8:1 / / rw - ext4 /dev/sda1 rw
+2 1 0:20 / /proc rw - proc proc rw
+3 1 8:2 / /home rw shared:1 - ext4 /dev/sda2 rw
+4 3 8:3 / /home/me/My\040Disk rw - exfat /dev/sdb1 rw
+5 3 0:50 / /home/me/nas rw - nfs4 nas:/x rw
+6 3 0:51 / /home/me/cloud rw - fuse.sshfs host: rw
+7 3 8:2 /me/src /home/me/bind rw - ext4 /dev/sda2 rw
+8 3 8:3 / /home/me/again rw - exfat /dev/sdb1 rw
+9 1 7:0 / /snap/core/1 ro - squashfs /dev/loop0 ro
+10 1 0:60 /@data /data rw - btrfs /dev/sdc rw
+11 10 0:60 /@photos /data/photos rw - btrfs /dev/sdc rw
+12 10 0:60 /@data /data/same rw - btrfs /dev/sdc rw
+"""
+
+
+@pytest.fixture
+def mounts(tmp_path):
+    source = tmp_path / "mountinfo"
+    source.write_bytes(MOUNTINFO)
+    return fs.Mounts(source)
+
+
+def test_text_sorts_by_size():
+    sizes = [0, 1, 999, 1000, 9_000_000, 10_000_000_000, 2 ** 59]
+    sizes += [random.randrange(2 ** random.randrange(1, 60)) for _ in range(2000)]
+    by_text = sorted(sizes, key=lambda size: fs.format_total(size).encode())
+    assert by_text == sorted(sizes)
+
+
+def test_placeholders_sort_before_every_size():
+    for text in (fs.PENDING, fs.UNKNOWN, fs.NOT_MEASURED, ""):
+        assert text.encode() < fs.format_total(0).encode()
+
+
+def test_partial_total_is_marked_and_still_sorts():
+    assert fs.format_total(5000, partial=True).endswith("≥ 5.0\u00a0kB")
+    assert fs.format_total(4999).encode() < fs.format_total(5000, True).encode()
+
+
+@pytest.mark.parametrize("path, local", [
+    ("/", True), ("/home/me", True), ("/home/me/My Disk/x", True), ("/data/photos", True),
+    ("/proc/1", False), ("/home/me/nas", False), ("/home/me/nas/deep/er", False),
+    ("/home/me/cloud/x", False), ("/home/me/nas2", True)])
+def test_only_local_disks_are_measured(mounts, path, local):
+    assert mounts.is_local(path) is local
+
+
+def test_disks_inside(mounts):
+    # The second mount of sdb1 and the bind mount hold files already counted.
+    assert mounts.disks_inside("/home/me") == ["/home/me/My Disk"]
+    assert mounts.disks_inside("/home/me/My Disk") == []
+    assert mounts.disks_inside("/home/m") == []
+
+
+def test_btrfs_subvolumes_count_once_each(mounts):
+    assert mounts.disks_inside("/data") == ["/data/photos"]
+
+
+def test_root_includes_other_disks_once(mounts):
+    assert mounts.disks_inside("/") == ["/home", "/home/me/My Disk", "/data", "/data/photos"]
+
+
+def test_reading_du_output():
+    read = fs.Scanner._read
+    out = b"4\t/a\nb/c/d\x006\t/a\nb/c\x0010\t/a\nb\x005\t/a\nb/usb\x00"
+    total, directories = read(["/a\nb", "/a\nb/usb"], out, b"")
+    assert total == (15, False)
+    assert directories == ["/a\nb", "/a\nb/c", "/a\nb/usb", "/a\nb/c/d"]
+    assert read(["/a"], b"10\t/a\x00", b"du: x: Permission denied\n")[0] == (10, True)
+    assert read(["/a"], b"", b"du: cannot access") == (None, [])
+    assert read(["/a"], None, None) == (None, [])
+
+
+@pytest.mark.parametrize("content", ["", "[]", "{", '{"/a": 1}', '{"/a": ["x", 1]}', "null"])
+def test_damaged_saved_sizes_are_ignored(tmp_path, content):
+    (tmp_path / "sizes.json").write_text(content)
+    assert fs.SavedSizes(tmp_path / "sizes.json").get("/a") is None
+
+
+def test_saved_sizes_drop_the_oldest(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "MAX_ENTRIES", 2)
+    saved = fs.SavedSizes(tmp_path / "sizes.json")
+    for path in ("/a", "/b", "/a", "/c"):
+        saved.set(path, (1, False))
+    assert (saved.get("/a"), saved.get("/b")) == ((1, False), None)
