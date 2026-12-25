@@ -68,6 +68,56 @@ def test_settings_decide(settings, custom):
     assert not visibility.showing_in(FOLDER)
 
 
+class FakeNautilus:
+    """Holds columns like Nautilus: it asks once and keeps the answer, and each list view
+    holds them too."""
+
+    def __init__(self, extension):
+        self.extension = extension
+        self.columns = None
+
+    def list_view(self):
+        if not self.columns:
+            self.columns = self.hold(self.extension.get_columns())
+        return self.hold(self.columns)
+
+    @staticmethod
+    def hold(columns):
+        store = Gio.ListStore()
+        for column in columns:
+            store.append(column)
+        return store
+
+
+def test_a_list_stays_in_view_when_another_window_changes_to_the_grid(settings, custom,
+                                                                      tmp_path, monkeypatch):
+    monkeypatch.setattr(GLib, "get_user_cache_dir", lambda: str(tmp_path))
+    viewer, columns = settings
+    extension = fs.FolderSizeNautilusExtension()
+    visibility, nautilus = extension._visibility, FakeNautilus(extension)
+    first, second = nautilus.list_view(), nautilus.list_view()
+    second.remove_all()
+    viewer.set_string("default-folder-viewer", "icon-view")
+    assert visibility.showing_in(FOLDER)
+    columns.set_strv("default-visible-columns", ["name"])
+    assert not visibility.showing_in(FOLDER)
+    columns.set_strv("default-visible-columns", ["name", fs.COLUMN])
+    assert visibility.showing_in(FOLDER)
+    first.remove_all()   # the last list is closed, or becomes a grid too
+    assert not visibility.showing_in(FOLDER)
+    third = nautilus.list_view()
+    assert visibility.showing_in(FOLDER) and third
+
+
+def test_only_grids_show_nothing(settings, custom, tmp_path, monkeypatch):
+    monkeypatch.setattr(GLib, "get_user_cache_dir", lambda: str(tmp_path))
+    settings[0].set_string("default-folder-viewer", "icon-view")
+    extension = fs.FolderSizeNautilusExtension()
+    assert not extension._visibility.showing_in(FOLDER)
+    captions = FakeNautilus.hold(extension.get_columns())   # Nautilus 50 asks for its settings
+    assert not extension._visibility.showing_in(FOLDER) and captions
+
+
 def test_a_folder_can_have_its_own_columns(settings, custom, monkeypatch):
     custom[FOLDER] = ["name", "size"]
     visibility = fs.ColumnVisibility(fs.Mounts(), lambda: None)

@@ -81,8 +81,9 @@ terminal: errors from the extension are printed there.
 [That project](https://github.com/doggylover314/show-folder-size-nautilus) has the same
 aim and prompted the live updates and saved sizes here. It does much more around the
 column: packages, updates, settings, indexing and KDE. This one is only the column. Below
-is its version 1.2.0 next to version 1.3.1 of this one. Since then only 1.3.2 has come out,
-which fixes sizes of renamed folders in Nautilus 50, so the times were not taken again.
+is its version 1.2.0 next to version 1.3.1 of this one. Since then only 1.3.2 and
+1.3.3 have come out. They fix sizes of renamed folders in Nautilus 50 and sizes with several
+windows open, so the times were not taken again.
 
 ### Features
 
@@ -229,5 +230,9 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
 - **`update_file_info`, not `update_file_info_full`.** The documented asynchronous
   method, when it says that work is in progress, makes Nautilus handle one file at a
   time and holds up other extensions.
+- **Whether a list is in view.** Nautilus's setting says which view was chosen last, in any
+  window, and the other windows keep theirs. But every list view holds a reference to the
+  extension's column for as long as it exists, so the extension counts those. If a future
+  Nautilus holds them differently, `bench.sh changes` shows it.
 - **No GTK access.** Only the public extension API is used, so changes to Nautilus's
   widgets can't break it.

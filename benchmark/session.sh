@@ -122,7 +122,28 @@ changes) # whether the size of one folder stays right. Only for this extension
     sleep 4; expect 7.0 "replaced by another"
     truncate -s 9000 "$d/a"; sleep 4; expect 9.0 "changed after that"
     nautilus --new-window "$d/deep" > /dev/null 2>&1; sleep 3
-    truncate -s 11000 "$d/deep/b"; sleep 5; expect 20.0 "changed while a second window is inside" ;;
+    truncate -s 11000 "$d/deep/b"; sleep 5; expect 20.0 "changed while a second window is inside"
+    # The view that was chosen last, in any window, is the default for all of them.
+    window() { xdotool search --onlyvisible --name "^$1\$" | tail -1; }
+    list=$(window "$(basename "$FOLDER")") inside=$(window deep) first=$(window empty)
+    nautilus --new-window "$FOLDER/beside" > /dev/null 2>&1; sleep 3
+    other=$(window beside)
+    view() {   # view WINDOW list|grid
+        local key=ctrl+1
+        [ "$2" = grid ] && key=ctrl+2
+        xdotool windowfocus --sync "$1" key $key; sleep 1
+        [ "$(gsettings get org.gnome.nautilus.preferences default-folder-viewer)" = \
+            "$([ "$2" = grid ] && echo "'icon-view'" || echo "'list-view'")" ] ||
+            say "WRONG: couldn't switch to $2 view"
+    }
+    view "$other" grid
+    truncate -s 2000 "$d/a"; sleep 4; expect 13.0 "changed while another window is in grid view"
+    for w in "$inside" "$first" "$list"; do view "$w" grid; done
+    truncate -s 4000 "$d/a"; sleep 4; expect 13.0 "not measured when no window has a list"
+    view "$list" list; sleep 4; expect 15.0 "back in list view"
+    truncate -s 6000 "$d/a"; sleep 4; expect 17.0 "changed after that"
+    view "$list" grid; truncate -s 8000 "$d/a"; sleep 1
+    view "$other" list; view "$list" list; sleep 4; expect 19.0 "two grids became lists in turn" ;;
 share)  # a network share that answers
     start; open_folder; sleep 5; say "$(cat "$P_OUT")" ;;
 dead)   # one that stops answering, while folders in it are clicked

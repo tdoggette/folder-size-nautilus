@@ -3,7 +3,7 @@
 #   bench.sh setup DIR    make the sandbox and the test disks (about 3 minutes)
 #   bench.sh run DIR      all measurements, to DIR/results.txt (about 50 minutes)
 #   bench.sh shares DIR   network share checks, to the screen (about 3 minutes)
-#   bench.sh changes DIR  whether a size stays right in a real window (30 seconds)
+#   bench.sh changes DIR  whether a size stays right in a real window (100 seconds)
 #   bench.sh one DIR PRODUCT ssd|hdd SET KIND SECONDS   a single measurement
 #   bench.sh check DIR    compare the simulated drive with what it should do
 # REPEATS=1 makes "run" shorter. SEED=... gives "setup" other folders,

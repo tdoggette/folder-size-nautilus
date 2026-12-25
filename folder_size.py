@@ -314,7 +314,7 @@ import struct  # noqa: E402
 
 from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
 
-__version__ = "1.3.2"
+__version__ = "1.3.3"
 
 # All extensions share these names, and the provider class's name, so they must
 # be unique. COLUMN is saved in the user's settings: changing it hides the column.
@@ -920,8 +920,12 @@ class ColumnVisibility:
 
     KEY = "metadata::nautilus-list-view-visible-columns"
     TTL = 1
+    OTHER_HOLDERS = 2   # of the column, besides list views: this and Nautilus's list of columns
 
     def __init__(self, mounts, on_change):
+        self.column = Nautilus.Column(
+            name=COLUMN, attribute=ATTRIBUTE, label="Total Size", xalign=1.0,
+            description="Size including everything inside folders")
         self._mounts = mounts
         self._viewer = Gio.Settings.new("org.gnome.nautilus.preferences")
         self._columns = Gio.Settings.new("org.gnome.nautilus.list-view")
@@ -936,8 +940,16 @@ class ColumnVisibility:
         # Let Nautilus finish handling the same change first.
         GLib.idle_add(self._on_change)
 
+    def _has_list(self):
+        """Whether any window may have a list view.
+
+        The setting is only what was chosen last, in any window: the others keep the view
+        they have. But each list view holds the column for as long as it exists."""
+        return (self._viewer.get_string("default-folder-viewer") == "list-view"
+                or self.column.__grefcount__ > self.OTHER_HOLDERS)
+
     def showing_in(self, folder):
-        if self._viewer.get_string("default-folder-viewer") != "list-view":
+        if not self._has_list():
             return False
         columns = (self._custom_columns(folder)
                    or self._columns.get_strv("default-visible-columns"))
@@ -993,13 +1005,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         self._scanner = Scanner(self._mounts, self._show_result)
         self._watches = Watches(self._changed)
         self._scanner.max_directories = self._watches.limit // FOLDER_SHARE
-        self._visibility = ColumnVisibility(self._mounts, self._refresh_folder)
+        self._visibility = ColumnVisibility(self._mounts, self._refresh_all)
 
     # Called by Nautilus
 
     def get_columns(self):
-        return [Nautilus.Column(name=COLUMN, attribute=ATTRIBUTE, label="Total Size", xalign=1.0,
-                                description="Size including everything inside folders")]
+        return [self._visibility.column]   # always the same, so that its holders can be counted
 
     def update_file_info(self, file):
         """A file appeared, changed, or was reloaded.
@@ -1248,12 +1259,19 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         return self._looks > 0
 
     def _refresh_folder(self):
+        self._refresh(self._in_folder)
+
+    def _refresh_all(self):
+        """The column may have come into view in other windows too."""
+        self._refresh(lambda _entry: True)
+        return GLib.SOURCE_REMOVE
+
+    def _refresh(self, chosen):
         self._follow_all_renamed()
         self._scanner.drop_unused()
         for entry in list(self._entries.values()):
-            if self._in_folder(entry) and not entry.covered and entry.files():
+            if chosen(entry) and not entry.covered and entry.files():
                 self._request(entry)
-        return GLib.SOURCE_REMOVE
 
     def _prune(self):
         if len(self._entries) < self._prune_at:

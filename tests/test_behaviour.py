@@ -396,6 +396,24 @@ def test_nothing_is_measured_while_the_column_is_hidden(extension, scans, tmp_pa
     assert run_until(done(file))
 
 
+def test_the_column_comes_into_view_in_two_windows(extension, tmp_path):
+    """Nautilus says so once, though the second may turn into a list later."""
+    files = []
+    for name in ("first/d", "second/d"):
+        make(tmp_path / name / "a", 1000)
+        files.append(show(extension, tmp_path / name))
+        extension.get_background_items(FakeFile((tmp_path / name).parent))
+    assert run_until(lambda: all(file.shown == "1.0 kB" for file in files) and idle(extension))
+    FakeVisibility.showing = False
+    for name in ("first/d", "second/d"):
+        make(tmp_path / name / "a", 2000)
+    run_for(0.4)
+    assert [file.shown for file in files] == ["1.0 kB"] * 2
+    FakeVisibility.showing = True
+    extension._visibility.on_change()
+    assert run_until(lambda: all(file.shown == "2.0 kB" for file in files))
+
+
 def test_changes_inside_show_by_themselves(extension, tmp_path):
     make(tmp_path / "d/deep/er/a", 1000)
     file = show(extension, tmp_path / "d")
@@ -1261,8 +1279,19 @@ def test_sizes_are_right_after_much_has_changed(extension, tmp_path, seed):
     for top in tops:
         make(top / "file", 100)
     files = {top: show(extension, top) for top in tops}
-    folder = FakeFile(tmp_path / "in")
-    extension.get_background_items(folder)
+    # Or it is another window that shows them, and this one has gone somewhere else.
+    extension.get_background_items(FakeFile(tmp_path / choose.choice(["in", "elsewhere"])))
+
+    def show_column(showing):
+        if showing != FakeVisibility.showing:
+            FakeVisibility.showing = showing
+            extension._visibility.on_change()
+
+    def notice(top):
+        """Nautilus tells of a new folder. The watches should do without, but there are none
+        while the column is hidden."""
+        if not extension._entries[str(top)].watches:
+            GLib.timeout_add(100, lambda: extension.update_file_info(files[top]))
 
     def change():
         directories = [path for path in (tmp_path / "in").rglob("*") if path.is_dir()]
@@ -1278,17 +1307,22 @@ def test_sizes_are_right_after_much_has_changed(extension, tmp_path, seed):
             shutil.rmtree(directory)
             if directory in tops:
                 make(directory / "again", choose.randrange(9999))
+                notice(directory)
         elif directory in tops:   # another takes its place
             make(tmp_path / "new" / "deep" / "x", choose.randrange(9999))
             directory.rename(tmp_path / f"old{choose.random()}")
             (tmp_path / "new").rename(directory)
+            notice(directory)
         else:   # to another folder
             directory.rename(choose.choice(tops) / f"moved{choose.random()}")
 
     for _ in range(40):
         for _ in range(choose.randrange(4)):
             change()
+        if choose.random() < 0.2:
+            show_column(not FakeVisibility.showing)
         run_for(choose.choice([0, 0.01, 0.05, 0.15]))
+    show_column(True)
 
     def right():
         for top, file in files.items():
