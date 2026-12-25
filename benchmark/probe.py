@@ -51,7 +51,10 @@ class ZzProbe(GObject.GObject, Nautilus.InfoProvider):
         return True
 
     def look_at_one(self, now):
-        file = self.files[LIVE]() if LIVE in self.files else None
+        # By where it is now: Nautilus 50 doesn't tell when a file is renamed.
+        files = (ref() for ref in self.files.values())
+        file = next((file for file in files if file and not file.is_gone()
+                     and file.get_location().get_path() == LIVE), None)
         text = file and file.get_string_attribute(ATTRIBUTE)
         if text != self.shown:
             self.shown = text

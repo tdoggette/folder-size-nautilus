@@ -1,0 +1,35 @@
+# folder-size-nautilus
+
+A Nautilus extension that adds one column, Total Size. `README.md` says what it does and its
+limits. Its "Development" section says why the code is as it is: read that before changing
+`folder_size.py`.
+
+## What the owner has decided
+
+- It does one thing. Only Nautilus, 43 and later. In order: correct, simple, fast, light.
+- One installed file, one command to install, one to remove, and nothing left behind. No
+  packages, no scan at login, and no more than 4,096 saved sizes.
+- Typical use is folders holding many small folders.
+- show-folder-size-nautilus is a friendly rival. The comparison must be one that its author
+  would call fair: losses shown, everything repeatable, at most 30 rows, chosen by the rule
+  in `benchmark/README.md`. Never tune the code to the benchmark.
+- After 1.3 there are only fixes, until that project releases a new version. A size that
+  stays wrong, or a freeze, is always worth one.
+- Ask before pushing. Work goes straight to `main`, without pull requests.
+
+## Changing it
+
+- `COLUMN`, `ATTRIBUTE` and the class name must not change: people's settings refer to them.
+- `make check` before every push. A fix comes with a test that was seen to fail without it.
+  `STRESS=50` tries the random changes 50 times.
+- After a change to watching, scheduling or links, also run `bench.sh changes` and
+  `bench.sh shares` from `benchmark/`, in Nautilus 46, 48 and 50. The tests only have a
+  stand-in for Nautilus.
+- Have such a change read by a fresh reviewer, better two on different models, and then have
+  the fixes read too. Most serious faults so far were found like that, not by the tests.
+- Publish new performance figures only from a full `bench.sh run` of the released file, on
+  a seed no version has seen, with nothing else running.
+- When a limit changes, change the README's "Limits" with it, in words for people who don't
+  program.
+
+Never tried: a physical hard drive, an NFS server, an `sftp://` share, a FAT disk.

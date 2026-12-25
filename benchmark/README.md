@@ -35,10 +35,14 @@ extension, see [products.sh](products.sh).
 ```bash
 sudo ./bench.sh one /var/tmp/bench folder-size-nautilus hdd home full 40   # one measurement
 sudo ./bench.sh shares /var/tmp/bench      # network shares
+sudo ./bench.sh changes /var/tmp/bench     # does a size stay right while things change?
 sudo ./bench.sh check /var/tmp/bench       # is the simulated drive behaving?
 python3 table.py results/1.3.1.txt            # the main README's table
 python3 table.py --details results/1.3.1.txt  # with the spread of every measurement
 ```
+
+For another Nautilus, put `SUITE=noble` (46) or `SUITE=resolute` (50) in front of `setup`,
+with another directory. Run one at a time.
 
 If `debootstrap` can't find Ubuntu 25.04, put
 `MIRROR=http://old-releases.ubuntu.com/ubuntu` in front of `setup`.

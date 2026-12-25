@@ -5,11 +5,11 @@
 # From bench.sh: PRODUCT COLUMN ATTRIBUTE DISK DEVICE SET KIND SECONDS_ FOLDER COUNT NUMBER
 R=/tmp/run$NUMBER
 export P_EVERY=${PROBE_EVERY:-} P_ATTRIBUTE=$ATTRIBUTE P_F=$FOLDER P_N=$COUNT P_OUT=$R/out
-[ "$KIND" = live ] && export P_LIVE=$FOLDER/d
+[ "$SET" = live ] && export P_LIVE=$FOLDER/d
 
 if [ -z "$INSIDE" ]; then
     # The probe loads Python by itself, so it is left out where cost is measured.
-    case $KIND in full | loaded | busy | live | share | dead | inside | smb) home=probe ;; *) home=plain ;; esac
+    case $KIND in full | loaded | busy | live | changes | share | dead | inside | smb) home=probe ;; *) home=plain ;; esac
     export HOME=/tmp/home/$PRODUCT-$home DISPLAY=:$NUMBER XDG_RUNTIME_DIR=$R/runtime \
         XDG_CONFIG_HOME=$R/config XDG_CACHE_HOME=$R/cache LC_ALL=C.UTF-8 \
         GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 INSIDE=1
@@ -105,6 +105,24 @@ live)
     p=$(processor)
     for k in $(seq 200); do echo "$k" >> "$FOLDER/d/x1/y/f"; sleep 0.1; done
     say "busycpu=$(($(processor) - p))" ;;
+changes) # whether the size of one folder stays right. Only for this extension
+    d=$FOLDER/d
+    expect() {   # expect SIZE WHAT
+        shown=$(tail -1 "$P_OUT.live" | grep -ao '[0-9.]* *[^ -~]*[kM]*B$' | grep -o '^[0-9.]*')
+        if [ "$shown" = "$1" ]; then say "ok: $2"; else say "WRONG: $2: $shown, not $1 kB"; fi
+    }
+    mkdir -p "$d/deep" "$FOLDER/beside"
+    truncate -s 1000 "$d/a"
+    start; open_folder; sleep 5; expect 1.0 "a new folder"
+    rm -r "$d"; mkdir "$d"; truncate -s 3000 "$d/a"
+    sleep 4; expect 3.0 "deleted and made again"
+    truncate -s 5000 "$d/a"; sleep 4; expect 5.0 "changed after that"
+    mkdir -p "$FOLDER/new/deep"; truncate -s 7000 "$FOLDER/new/a"
+    mv "$d" "$FOLDER/old"; mv "$FOLDER/new" "$d"
+    sleep 4; expect 7.0 "replaced by another"
+    truncate -s 9000 "$d/a"; sleep 4; expect 9.0 "changed after that"
+    nautilus --new-window "$d/deep" > /dev/null 2>&1; sleep 3
+    truncate -s 11000 "$d/deep/b"; sleep 5; expect 20.0 "changed while a second window is inside" ;;
 share)  # a network share that answers
     start; open_folder; sleep 5; say "$(cat "$P_OUT")" ;;
 dead)   # one that stops answering, while folders in it are clicked

@@ -3,14 +3,16 @@
 #   bench.sh setup DIR    make the sandbox and the test disks (about 3 minutes)
 #   bench.sh run DIR      all measurements, to DIR/results.txt (about 50 minutes)
 #   bench.sh shares DIR   network share checks, to the screen (about 3 minutes)
+#   bench.sh changes DIR  whether a size stays right in a real window (30 seconds)
 #   bench.sh one DIR PRODUCT ssd|hdd SET KIND SECONDS   a single measurement
 #   bench.sh check DIR    compare the simulated drive with what it should do
-# REPEATS=1 makes "run" shorter. SEED=... gives "setup" other folders.
+# REPEATS=1 makes "run" shorter. SEED=... gives "setup" other folders,
+# SUITE=noble or resolute another Nautilus: 46 or 50.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/products.sh"
 if [ "$(id -u)" != 0 ] || [ $# -lt 2 ]; then
-    sed -n '2,8s/^# \?//p' "$0"
+    sed -n '2,10s/^# \?//p' "$0"
     exit 1
 fi
 command=$1
@@ -129,7 +131,7 @@ go() {   # go PRODUCT DISK SET KIND SECONDS
     device=$SSD
     [ "$2" = hdd ] && device=$HDD
     case $3 in home) count=22 ;; large) count=8 ;; files) count=5000 ;; esac
-    if [ "$4" = live ]; then
+    if [ "$3" = live ]; then
         folder=/live/$next-$RANDOM
         mkdir -p "$ROOT$folder"
         chown 1000:1000 "$ROOT$folder"
@@ -254,6 +256,7 @@ setup) setup ;;
 run) up; run | tee "$WORK/results.txt"; python3 "$HERE/table.py" "$WORK/results.txt" ;;
 shares) up; shares ;;
 check) up; check ;;
+changes) up; go folder-size-nautilus ssd live changes 0 ;;
 one) up; go "$1" "$2" "$3" "$4" "$5" ;;
-*) sed -n '2,8s/^# \?//p' "$0"; exit 1 ;;
+*) sed -n '2,10s/^# \?//p' "$0"; exit 1 ;;
 esac
