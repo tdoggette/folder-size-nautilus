@@ -67,7 +67,7 @@ loaded) # the same while other programs keep every processor busy
 cost)
     start; p=$(processor); r=$(reads)
     open_folder; sleep "$SECONDS_"
-    say "cpu=$(($(processor) - p)) reads=$(($(reads) - r)) watches=$(watches)" ;;
+    say "cpu=$(($(processor) - p)) reads=$(($(reads) - r))" ;;
 hidden)
     start; p=$(processor); r=$(reads)
     open_folder; sleep "$SECONDS_"

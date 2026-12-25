@@ -123,6 +123,7 @@ def extension(request, monkeypatch, scans, tmp_path_factory):
     monkeypatch.setattr(fs, "MIN_INTERVAL", 0.1)
     monkeypatch.setattr(fs, "COST_FACTOR", 0)
     monkeypatch.setattr(fs, "ECHO_TIME", 0.3)
+    monkeypatch.setattr(fs, "TOGETHER", 0.05)
     monkeypatch.setattr(fs, "WATCH_PAUSE", 20)
     monkeypatch.setattr(fs, "CLOCK_LAG", 0)
     extension = fs.FolderSizeNautilusExtension()
@@ -217,7 +218,8 @@ def test_folders_measure_the_same_as_du(tmp_path, monkeypatch, measure, workers,
     assert results.pop(1) is None
     for index, (size, partial, complete, directories) in results.items():
         out = subprocess.check_output(["du", "-s", "--apparent-size", "-B1", roots[index]])
-        assert (size, partial, complete) == (int(out.split()[0]), False, True)
+        assert (size, partial) == (int(out.split()[0]), False)
+        assert not complete   # as another name could be outside
         found = subprocess.check_output(["find", roots[index], "-type", "d"], text=True)
         assert sorted(directories) == sorted(found.splitlines())
     assert directories[0] == str(larger)
@@ -443,6 +445,46 @@ def share(tmp_path, monkeypatch):
     return tmp_path / "share"
 
 
+def test_a_share_behind_a_link_is_not_touched_here(extension, share, tmp_path, monkeypatch):
+    make(share / "d/deep/a", 1000)
+    (tmp_path / "home/links").mkdir(parents=True)
+    (tmp_path / "home/links/nas").symlink_to("../../share")
+    (tmp_path / "work").symlink_to(tmp_path / "home/links/nas/d")   # through the other link
+    paths = [tmp_path / "home/links/nas/d", tmp_path / "work/deep"]
+    ways_in = tuple(map(str, (share, tmp_path / "home/links/nas/", tmp_path / "work/")))
+
+    def refuse(path, *_args, **_kwargs):
+        assert not str(path).startswith(tuple(way + "/" for way in ways_in)), path
+
+    for name in ("stat", "lstat", "scandir", "listdir", "open", "readlink"):
+        real = getattr(os, name)
+        monkeypatch.setattr(os, name, lambda path, *args, _real=real, **kwargs:
+                            (refuse(path), _real(path, *args, **kwargs))[1])
+    files = [show(extension, path) for path in paths]
+    assert run_until(lambda: [file.shown for file in files] == ["1.0 kB"] * 2)
+    run_for(0.3)
+    assert len(extension._watches) == 0
+    assert [extension._entries[str(path)].real for path in paths] == [
+        str(share / "d"), str(share / "d/deep")]
+
+
+def test_a_folder_behind_a_link_is_measured_and_watched(extension, tmp_path):
+    make(tmp_path / "disk/d/a", 1000)
+    (tmp_path / "link").symlink_to("disk")
+    file = show(extension, tmp_path / "link/d")
+    assert run_until(lambda: file.shown == "1.0 kB")
+    run_for(0.5)
+    make(tmp_path / "disk/d/a", 5000)
+    assert run_until(lambda: file.shown == "5.0 kB")
+    # The link leads elsewhere now.
+    make(tmp_path / "other/d/a", 7000)
+    (tmp_path / "link").unlink()
+    (tmp_path / "link").symlink_to("other")
+    run_for(fs.Mounts.TTL)
+    extension.update_file_info(file)
+    assert run_until(lambda: file.shown == "7.0 kB")
+
+
 def test_shares_are_measured_without_touching_them_here(extension, share, monkeypatch):
     make(share / "d/deep/a", 1000)
     make(share / "file", 1234)
@@ -550,6 +592,241 @@ def test_a_time_in_the_future_is_not_a_change(extension, scans, tmp_path, limit)
     assert run_until(done(file))
     run_for(0.6)
     assert len(scans) <= 2
+
+
+@pytest.mark.parametrize("how", ["made again", "swapped"])
+@pytest.mark.parametrize("asks", [True, False])
+def test_a_folder_that_was_replaced_is_watched(extension, tmp_path, how, asks):
+    folder = tmp_path / "in/d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    entry = extension._entries[str(folder)]
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    assert run_until(lambda: entry.covered or extension._refresh_folder())
+    if how == "made again":
+        shutil.rmtree(folder)
+        make(folder / "a", 3000)
+    else:
+        make(tmp_path / "new/a", 3000)
+        folder.rename(tmp_path / "old")
+        (tmp_path / "new").rename(folder)
+    if asks:   # Nautilus may notice or not
+        extension.update_file_info(file)
+    assert run_until(lambda: file.shown == "3.0 kB")
+    run_for(0.6)
+    make(folder / "a", 5000)
+    assert run_until(lambda: file.shown == "5.0 kB")
+
+
+def test_a_folder_above_that_was_replaced_is_noticed(extension, tmp_path):
+    folder = tmp_path / "in/d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    entry = extension._entries[str(folder)]
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    assert run_until(lambda: entry.covered or extension._refresh_folder())
+    make(tmp_path / "new/d/a", 3000)
+    (tmp_path / "in").rename(tmp_path / "old")
+    (tmp_path / "new").rename(tmp_path / "in")
+    extension.update_file_info(file)
+    assert run_until(lambda: file.shown == "3.0 kB")
+    run_for(0.6)
+    make(folder / "a", 5000)
+    assert run_until(lambda: file.shown == "5.0 kB")
+
+
+def test_a_file_that_grows_before_it_is_watched(extension, tmp_path, monkeypatch):
+    make(tmp_path / "d/a", 1000)
+    watch = extension._watches.watch
+    grown = []
+
+    def grow_first(entry, directories):
+        if directories and not grown:
+            grown.append(True)
+            make(tmp_path / "d/a", 5000)
+        return watch(entry, directories)
+
+    monkeypatch.setattr(extension._watches, "watch", grow_first)
+    file = show(extension, tmp_path / "d")
+    assert run_until(lambda: file.shown == "5.0 kB")
+
+
+def test_programs_that_write_a_lot_do_not_freeze_nautilus(extension, tmp_path, monkeypatch):
+    """They can report changes faster than those are read, so that there is no end."""
+    make(tmp_path / "d/a", 1000)
+    file = show(extension, tmp_path / "d")
+    assert run_until(done(file)) and run_until(lambda: len(extension._watches) == 1)
+    watches = extension._watches
+    event = watches.EVENT.pack(*watches._owners, watches.MODIFY, 0, 0)
+    read = []
+
+    def endless(_descriptor, _size):
+        read.append(event)
+        if len(read) == 100:
+            raise OSError
+        return event
+
+    monkeypatch.setattr(os, "read", endless)
+    watches._read()
+    monkeypatch.undo()
+    assert len(read) == 1
+
+
+@pytest.fixture
+def watched(extension, tmp_path, monkeypatch):
+    """A fully watched folder, that can't be measured again for a second."""
+    make(tmp_path / "in/d/deep/a", 1000)
+    file, beside = show(extension, tmp_path / "in/d"), tmp_path / "in/e"
+    beside.mkdir()
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    entry = extension._entries[file.path]
+    assert run_until(lambda: entry.covered)
+    entry.next_scan = time.monotonic() + 1
+    return file
+
+
+def test_a_change_while_inside_the_folder_shows_when_back(extension, tmp_path, watched):
+    extension.get_background_items(FakeFile(tmp_path / "in/d"))
+    make(tmp_path / "in/d/deep/b", 5000)
+    run_for(0.3)
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    assert run_until(lambda: watched.shown == "6.0 kB")
+
+
+def test_a_change_while_the_column_is_hidden_shows_later(extension, tmp_path, watched,
+                                                         monkeypatch):
+    monkeypatch.setattr(FakeVisibility, "showing", False)
+    make(tmp_path / "in/d/deep/b", 5000)
+    run_for(0.3)
+    monkeypatch.setattr(FakeVisibility, "showing", True)
+    extension._refresh_folder()
+    assert run_until(lambda: watched.shown == "6.0 kB")
+
+
+def test_a_folder_shown_in_another_window_is_updated(extension, tmp_path, watched):
+    beside = show(extension, tmp_path / "in/e")
+    extension.get_background_items(FakeFile(tmp_path / "in/d/deep"))   # the second window
+    make(tmp_path / "in/d/deep/b", 5000)
+    assert run_until(lambda: watched.shown == "6.0 kB")
+    assert beside.shown == "0 bytes"
+
+
+def test_a_directory_made_before_watching_on_a_disk_with_coarse_times(extension, tmp_path,
+                                                                      monkeypatch):
+    monkeypatch.setattr(extension, "_changed_since", lambda *_: False)
+    make(tmp_path / "d/a", 1000)
+    watch = extension._watches.watch
+    made = []
+
+    def make_first(entry, directories):
+        if directories and not made:
+            made.append(True)
+            (tmp_path / "d/new").mkdir()
+        return watch(entry, directories)
+
+    monkeypatch.setattr(extension._watches, "watch", make_first)
+    file = show(extension, tmp_path / "d")
+    entry = extension._entries[file.path]
+    assert run_until(lambda: entry.covered)
+    make(tmp_path / "d/new/b", 5000)
+    assert run_until(lambda: file.shown == "6.0 kB")
+
+
+def test_a_file_changed_through_another_name_shows_after_a_click(extension, tmp_path):
+    make(tmp_path / "elsewhere/a", 1000)
+    (tmp_path / "in/d").mkdir(parents=True)
+    os.link(tmp_path / "elsewhere/a", tmp_path / "in/d/a")
+    file = show(extension, tmp_path / "in/d")
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    assert run_until(done(file))
+    run_for(0.6)
+    make(tmp_path / "elsewhere/a", 5000)
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    assert run_until(lambda: file.shown == "5.0 kB")
+    make(tmp_path / "in/d/b", 1000)   # and what can be seen still shows by itself
+    assert run_until(lambda: file.shown == "6.0 kB")
+
+
+def test_a_file_that_gets_another_name_later_shows_after_a_click(extension, tmp_path,
+                                                                 watched):
+    extension._entries[watched.path].next_scan = 0
+    make(tmp_path / "elsewhere/a", 1000)
+    os.link(tmp_path / "elsewhere/a", tmp_path / "in/d/b")
+    assert run_until(lambda: watched.shown == "2.0 kB")
+    run_for(0.6)
+    make(tmp_path / "elsewhere/a", 5000)
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    assert run_until(lambda: watched.shown == "6.0 kB")
+
+
+def test_leaving_thousands_of_folders_does_not_freeze(extension, tmp_path, monkeypatch):
+    for number in range(3000):
+        (tmp_path / str(number)).mkdir()
+    files = [show(extension, tmp_path / str(number)) for number in range(3000)]
+    dropped = []
+    drop = extension._scanner.drop_unused
+    monkeypatch.setattr(extension._scanner, "drop_unused", lambda: dropped.append(1) or drop())
+    assert run_until(lambda: any(file.shown != fs.PENDING for file in files))
+    files.clear()
+    assert run_until(lambda: idle(extension))
+    assert len(dropped) < 100
+
+
+def test_measuring_once_more_waits_for_the_others(extension, tmp_path, monkeypatch):
+    """On a slow disk each result could otherwise start a process of its own."""
+    where = extension._scanner._command.index(fs.HELPER)
+    extension._scanner._command[where] = """if True:
+        import os, time
+        scandir = os.scandir
+        os.scandir = lambda path: time.sleep(0.002) or scandir(path)
+        """ + fs.HELPER
+    jobs = []
+    start = fs.Job.__init__
+    monkeypatch.setattr(fs.Job, "__init__", lambda self, *args: jobs.append(1) or start(
+        self, *args))
+    files = []
+    for number in range(400):
+        (tmp_path / str(number)).mkdir()
+        files.append(show(extension, tmp_path / str(number)))
+    entries = extension._entries.values()
+    assert run_until(lambda: all(entry.covered for entry in entries), 20)
+    assert len(jobs) <= 8   # not one for every few results, which is over 20
+
+
+def test_waiting_ends_when_the_folder_was_measured_meanwhile(extension, scans, watched):
+    entry = extension._entries[watched.path]
+    scans.clear()
+    extension._wait(entry, 0.1)
+    run_for(1.3)
+    assert not scans and not entry.timer
+
+
+def test_a_link_that_leads_elsewhere_is_followed_after_a_click(extension, tmp_path):
+    make(tmp_path / "a/d/file", 1000)
+    make(tmp_path / "b/d/file", 5000)
+    (tmp_path / "link").symlink_to("a")
+    extension._watches.limit = extension._scanner.max_directories = 0
+    file = show(extension, tmp_path / "link/d")
+    extension.get_background_items(FakeFile(tmp_path / "link"))
+    assert run_until(done(file))
+    (tmp_path / "link").unlink()
+    (tmp_path / "link").symlink_to("b")
+    run_for(fs.Mounts.TTL)
+    extension.get_background_items(FakeFile(tmp_path / "link"))
+    assert run_until(lambda: file.shown == "5.0 kB")
+
+
+def test_changes_before_an_overflow_are_kept(extension, tmp_path, watched, monkeypatch):
+    watches, entry = extension._watches, extension._entries[watched.path]
+    numbers = list(watches._owners)
+    data = b"".join(watches.EVENT.pack(number, watches.IGNORED, 0, 0) for number in numbers)
+    data += watches.EVENT.pack(-1, watches.OVERFLOW, 0, 0)
+    changed = []
+    monkeypatch.setattr(watches, "_on_change", lambda *what: changed.append(what))
+    monkeypatch.setattr(os, "read", lambda *_: data)
+    watches._read()
+    monkeypatch.undo()
+    assert changed == [(entry, True)]
 
 
 def test_folders_no_longer_shown_are_not_measured(extension, scans, tmp_path):
@@ -718,16 +995,16 @@ def test_showing_a_result_does_not_start_another_scan(extension, scans, tmp_path
     extension.get_background_items(folder)
     run_for(1.2)
     assert [file.shown for file in files] == ["1.0 kB"] * 3
-    assert len(scans) == 3
+    assert len(scans) == 6   # each once more after it is watched
 
 
 def test_change_during_a_scan_is_measured_again(extension, scans, tmp_path):
     make(tmp_path / "d/a", 1000)
     file = show(extension, tmp_path / "d")
     extension.update_file_info(file)
-    assert run_until(lambda: len(scans) == 2)
+    assert run_until(lambda: len(scans) == 3)
     run_for(0.4)
-    assert len(scans) == 2
+    assert len(scans) == 3   # the last one after it is watched
 
 
 def test_very_many_folders_are_measured_in_a_few_jobs(extension, tmp_path, monkeypatch,
@@ -809,20 +1086,21 @@ def test_sizes_are_right_after_much_has_changed(extension, tmp_path, seed):
         elif what < 4 and not name.is_dir():
             with open(name, "ab") as file:
                 file.write(bytes(choose.randrange(9999)))
-        elif directory not in tops:
-            if what == 4:
-                shutil.rmtree(directory)
-            else:   # to another folder
-                directory.rename(choose.choice(tops) / f"moved{choose.random()}")
+        elif what == 4:
+            shutil.rmtree(directory)
+            if directory in tops:
+                make(directory / "again", choose.randrange(9999))
+        elif directory in tops:   # another takes its place
+            make(tmp_path / "new" / "deep" / "x", choose.randrange(9999))
+            directory.rename(tmp_path / f"old{choose.random()}")
+            (tmp_path / "new").rename(directory)
+        else:   # to another folder
+            directory.rename(choose.choice(tops) / f"moved{choose.random()}")
 
     for _ in range(40):
         for _ in range(choose.randrange(4)):
             change()
         run_for(choose.choice([0, 0.01, 0.05, 0.15]))
-        if choose.random() < 0.1:
-            extension.get_background_items(folder)
-    run_for(fs.ECHO_TIME)
-    extension.get_background_items(folder)
 
     def right():
         for top, file in files.items():
@@ -831,13 +1109,8 @@ def test_sizes_are_right_after_much_has_changed(extension, tmp_path, seed):
                 return False
         return True
 
-    assert run_until(right)
-    # A click or two later each directory is watched, so that changes show by themselves.
-    for _ in range(3):
-        run_for(fs.ECHO_TIME * 1.5)
-        extension.get_background_items(folder)
-        run_until(lambda: idle(extension))
-    assert all(entry.covered for entry in extension._entries.values())
+    assert run_until(right)   # without a click
+    assert run_until(lambda: all(entry.covered for entry in extension._entries.values()))
     for directory in list((tmp_path / "in").rglob("*")):
         if directory.is_dir():
             make(directory / "last", 1)

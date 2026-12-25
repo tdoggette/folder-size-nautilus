@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compares Nautilus extensions that show folder sizes. See README.md. Needs root.
 #   bench.sh setup DIR    make the sandbox and the test disks (about 3 minutes)
-#   bench.sh run DIR      all measurements, to DIR/results.txt (about 45 minutes)
+#   bench.sh run DIR      all measurements, to DIR/results.txt (about 50 minutes)
 #   bench.sh shares DIR   network share checks, to the screen (about 3 minutes)
 #   bench.sh one DIR PRODUCT ssd|hdd SET KIND SECONDS   a single measurement
 #   bench.sh check DIR    compare the simulated drive with what it should do
@@ -50,7 +50,7 @@ setup() {
     mkfs.ext4 -q -E lazy_itable_init=1 -J size=64 "$WORK/hdd.img"
     mount -o loop,noinit_itable "$WORK/hdd.img" "$WORK/mnt"
     python3 "$HERE/make_disk.py" "$WORK/mnt" "$WORK/truth.json" \
-        "${SEED:=3296e26dc0f201781d13f4af7fd65422575f3cbb}"
+        "${SEED:=555e10f431cf66b139804c446e1a74ca487e3c42}"
     echo "$SEED" > "$WORK/seed"
     chown -R 1000:1000 "$WORK/mnt"/{home,many,large,files}
     umount "$WORK/mnt"
@@ -178,8 +178,8 @@ run() {
             done
         done
         for p in $order; do
-            for set in home many large; do go "$p" ssd $set cost 6; done
-            go "$p" ssd home memory 6
+            for set in home many large; do go "$p" ssd $set cost 20; done
+            go "$p" ssd home memory 20
             go "$p" ssd home busy 9
             go "$p" hdd home busy 9
             go "$p" ssd live live 0

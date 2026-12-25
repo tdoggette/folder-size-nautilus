@@ -113,12 +113,15 @@ class Walk:
         self.found += found
 
     def result(self):
-        """(size, partial, milliseconds, directories complete, directories)
+        """(size, partial, milliseconds, can be watched completely, directories)
 
+        It can't if there are more directories than the limit, or files that also have a
+        name somewhere else: a change made through that one goes unnoticed.
         The directories are one string of bytes, as the two programs could disagree
         about which characters those are."""
         return (self.size + sum(self.links.values()), self.partial,
-                int(self.seconds * 1000), len(self.directories) <= self.limit,
+                int(self.seconds * 1000),
+                len(self.directories) <= self.limit and not self.links,
                 os.fsencode("\0".join(self.directories[:self.limit])))
 
 
@@ -304,13 +307,14 @@ if __name__ == "__main__" or sys.argv[:1] == ["-c"]:
 
 import ctypes  # noqa: E402
 import json  # noqa: E402
+import math  # noqa: E402
 import re  # noqa: E402
 import signal  # noqa: E402
 import struct  # noqa: E402
 
 from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 
 # All extensions share these names, and the provider class's name, so they must
 # be unique. COLUMN is saved in the user's settings: changing it hides the column.
@@ -334,8 +338,10 @@ SAVE_INTERVAL = 60        # ...and at least this long between writes
 MAX_WATCHES = 16384       # directories watched for changes in all...
 WATCH_SHARE = 4           # ...but at most one in this many of what the system allows
 FOLDER_SHARE = 4          # one folder gets at most one in this many of ours
+READ_SIZE = 1 << 19       # bytes of changes to take in at once: 16,384, if names are short
 WATCH_PAUSE = 300         # milliseconds between looks at what changed
 CLOCK_LAG = 10_000_000    # nanoseconds that file times can be behind the clock
+TOGETHER = 1              # seconds: scans that have to wait start together this often
 ECHO_TIME = 3             # Nautilus reacts to a new result for up to this long
 
 PENDING, UNKNOWN, NOT_MEASURED = "…", "?", "—"
@@ -376,8 +382,11 @@ def format_total(size, partial=False):
 class Mounts:
     """The mount table. Read from /proc, so a dead network share can't block it."""
 
+    TTL = 1
+
     def __init__(self, source="/proc/self/mountinfo", sys_block="/sys/dev/block"):
         self.on_change = None
+        self._real_at = 0
         self._source = open(source, "rb")
         self._sys = sys_block
         self._load()
@@ -399,6 +408,7 @@ class Mounts:
         self._table = self._parse(self._source.read())
         self._disks = {}
         self._found = {}    # directory: its row in the table
+        self._real = {}     # directory: where it really is
         self._inner = [     # the mounts that matter when they are inside a folder
             (point, *row) for point, row in self._table.items()
             if row[0] in DISK_FS or self._remote(row[0])]
@@ -429,6 +439,42 @@ class Mounts:
         if parent not in self._found:
             self._found[parent] = self._find(parent)
         return self._found[parent]
+
+    def locate(self, path):
+        """Where path really is, following links to its folder. The other methods need
+        such a path."""
+        folder, _, name = path.rpartition("/")
+        return os.path.join(self.real(folder or "/"), name)
+
+    def real(self, folder):
+        """The same, but also if folder is a link itself.
+
+        This asks nothing of a share, so what is inside one is left as it is."""
+        now = time.monotonic()
+        if now - self._real_at > self.TTL:   # links can change
+            self._real_at = now
+            self._real = {}
+        return self._follow(folder)
+
+    def _follow(self, folder):
+        if folder in self._real or folder == "/":
+            return self._real.get(folder, "/")
+        parent, _, name = folder.rpartition("/")
+        parent = self._follow(parent or "/")
+        real = self._real[folder] = os.path.join(parent, name)   # also ends a circle of links
+        if self.is_local(real):
+            try:
+                target = os.readlink(real)
+            except OSError:
+                return real   # not a link
+            real = "/" if target.startswith("/") else parent
+            for part in target.split("/"):
+                if part == "..":
+                    real = os.path.dirname(real)
+                elif part not in ("", "."):
+                    real = self._follow(os.path.join(real, part))
+            self._real[folder] = real
+        return real
 
     def is_local(self, path):
         return self._find(path)[0] in LOCAL_FS
@@ -550,17 +596,21 @@ class Entry:
     def __init__(self, path, total=None):
         self.path = path
         self.parent = os.path.dirname(path)
+        self.real = path       # the same, but not through links
+        self.identity = None   # its device and inode number, unless it is on a share
         self.total = total     # the last result: (size, partial), or None
         self.text = format_total(*total) if total else None
         self.measured_at = 0   # when the last scan began, in nanoseconds since 1970
         self.next_scan = 0     # not measured again before this time
         self.busy = False      # waiting to be measured, or being measured
         self.changed = False   # changed since that began
+        self.confirm = False   # not known to have changed, but measure it once more
         self.timer = 0
         self.refs = []         # weak references to the Nautilus file objects
         self.mounts = None     # what was mounted there and inside when last measured
         self.watches = set()   # inotify's numbers for the directories being watched
         self.all_watched = False   # every directory in it is
+        self.directories = 0   # how many it had then
         self.covered = False   # and was when last measured, so no change goes unseen
 
     def add_file(self, file):
@@ -581,9 +631,10 @@ class Watches:
 
     LIMIT_FILE = "/proc/sys/fs/inotify/max_user_watches"
     MODIFY, MOVED_FROM, MOVED_TO, CREATE, DELETE = 0x2, 0x40, 0x80, 0x100, 0x200
+    MOVE_SELF = 0x800
     OVERFLOW, IGNORED, ONLYDIR, DONT_FOLLOW = 0x4000, 0x8000, 0x1000000, 0x2000000
     EXCL_UNLINK, ISDIR = 0x4000000, 0x40000000
-    MASK = (MODIFY | MOVED_FROM | MOVED_TO | CREATE | DELETE
+    MASK = (MODIFY | MOVED_FROM | MOVED_TO | CREATE | DELETE | MOVE_SELF
             | ONLYDIR | DONT_FOLLOW | EXCL_UNLINK)
     EVENT = struct.Struct("iIII")
 
@@ -637,23 +688,24 @@ class Watches:
         # A busy folder must not keep Nautilus awake, so this pauses.
         GLib.timeout_add(WATCH_PAUSE, self._wait)
         changed = {}   # entry: whether directories came or went
-        while True:
-            try:
-                data = os.read(self._fd, 1 << 16)
-            except OSError:
-                break
-            position = 0
-            while position < len(data):
-                number, mask, _, length = self.EVENT.unpack_from(data, position)
-                position += self.EVENT.size + length
-                if mask & self.OVERFLOW:   # some were lost, so anything may have changed
-                    changed = {entry: True for owners in self._owners.values()
-                               for entry in owners}
-                elif mask & self.IGNORED:
-                    self._owners.pop(number, None)
-                else:
-                    for entry in self._owners.get(number, ()):
-                        changed[entry] = changed.get(entry) or bool(mask & self.ISDIR)
+        try:
+            # Only once: programs that write a lot can add more faster than this takes them.
+            data = os.read(self._fd, READ_SIZE)
+        except OSError:
+            data = b""
+        position = 0
+        while position < len(data):
+            number, mask, _, length = self.EVENT.unpack_from(data, position)
+            position += self.EVENT.size + length
+            if mask & self.OVERFLOW:   # some were lost, so anything may have changed
+                changed.update((entry, True) for owners in self._owners.values()
+                               for entry in owners)
+                continue
+            directories_changed = mask & (self.ISDIR | self.MOVE_SELF | self.IGNORED)
+            for entry in self._owners.get(number, ()):
+                changed[entry] = changed.get(entry) or bool(directories_changed)
+            if mask & self.IGNORED:   # it was deleted or unmounted
+                self._owners.pop(number, None)
         for entry, directories_changed in changed.items():
             self._on_change(entry, directories_changed)
         return GLib.SOURCE_REMOVE
@@ -701,6 +753,8 @@ class Job:
         if not self.stopped:
             results, self._data = unpack(self._data + data)
             for index, found in results:
+                if self.stopped:   # by the last one
+                    break
                 self._on_result(self.entries.pop(index), found)
 
     def _ended(self, process, result):
@@ -740,11 +794,16 @@ class Scanner:
 
     def add(self, entry):
         entry.busy = True
-        name, _ = self._mounts.disk(entry.path)
+        name, _ = self._mounts.disk(entry.real)
         self._disks.setdefault(name, Disk()).waiting[entry.path] = entry
         if not self._starting:
             self._starting = True
             GLib.timeout_add(START_DELAY, self._start_all)
+
+    def at_work(self, entry):
+        """Whether anything is being measured on the disk that holds entry."""
+        disk = self._disks.get(self._mounts.disk(entry.real)[0])
+        return bool(disk and disk.jobs)
 
     def drop_unused(self):
         """Stop work on folders that Nautilus no longer holds."""
@@ -771,9 +830,9 @@ class Scanner:
         if not disk.waiting:
             return
         entries = list(disk.waiting.values())[:MAX_BATCH]
-        while sum(len(os.fsencode(entry.path)) for entry in entries) > MAX_BATCH_BYTES:
+        while sum(len(os.fsencode(entry.real)) for entry in entries) > MAX_BATCH_BYTES:
             entries = entries[:len(entries) // 2]
-        path = entries[0].path
+        path = entries[0].real
         _, spinning = self._mounts.disk(path)
         remote = self._mounts.is_remote(path)
         if remote and disk.jobs or not spinning and len(disk.jobs) >= MAX_JOBS:
@@ -781,7 +840,7 @@ class Scanner:
         for entry in entries:
             del disk.waiting[entry.path]
             entry.measured_at = time.time_ns() - CLOCK_LAG
-            entry.mounts = self._mounts.around(entry.path)
+            entry.mounts = self._mounts.around(entry.real)
 
         def on_result(entry, result):
             if result:
@@ -798,12 +857,12 @@ class Scanner:
 
         skip, include = set(), set()
         for entry in entries:
-            skip.update(self._mounts.shares_inside(entry.path))
-            include.update(self._mounts.disks_inside(entry.path))
+            skip.update(self._mounts.shares_inside(entry.real))
+            include.update(self._mounts.disks_inside(entry.real))
         command = [*self._command,
                    str(self.max_directories), "1" if remote else str(WORKERS),
                    str(int(spinning)), str(len(skip)), str(len(include)),
-                   *skip, *include, *(entry.path for entry in entries)]
+                   *skip, *include, *(entry.real for entry in entries)]
         try:
             job = Job(command, entries, on_result, on_end)
         except GLib.Error as error:
@@ -838,7 +897,7 @@ class Scanner:
         entry.busy = False
         took = milliseconds / 1000
         shortest, longest = ((REMOTE_INTERVAL, REMOTE_MAX_INTERVAL)
-                             if self._mounts.is_remote(entry.path) else
+                             if self._mounts.is_remote(entry.real) else
                              (MIN_INTERVAL, MAX_INTERVAL))
         entry.next_scan = time.monotonic() + max(
             shortest, min(took * COST_FACTOR, longest), took * LEAST_FACTOR)
@@ -881,7 +940,7 @@ class ColumnVisibility:
         if read_at is not None and now - read_at <= self.TTL or folder in self._reading:
             return columns
         location = Gio.File.new_for_path(folder)
-        if self._mounts.is_remote(folder):
+        if self._mounts.is_remote(self._mounts.real(folder)):
             self._reading.add(folder)
             location.query_info_async(self.KEY, Gio.FileQueryInfoFlags.NONE,
                                       GLib.PRIORITY_DEFAULT, None, self._read, folder)
@@ -964,16 +1023,18 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         scheme = file.get_uri_scheme()
         if not path or scheme != "file" and scheme not in REMOTE_SCHEMES:
             return ""
-        if self._mounts.is_local(path):
+        real, identity = self._mounts.locate(path), None
+        if self._mounts.is_local(real):
             try:
-                info = os.lstat(path)
+                info = os.lstat(real)
             except OSError:
                 return UNKNOWN
             if S_IFMT(info.st_mode) == S_IFREG:
                 return format_total(info.st_size)
             if S_IFMT(info.st_mode) != S_IFDIR:
                 return NOT_MEASURED   # links and devices take no space of their own
-        elif self._mounts.is_remote(path):
+            identity = info.st_dev, info.st_ino
+        elif self._mounts.is_remote(real):
             # Go by what Nautilus knows: asking the share could freeze it.
             if file.get_file_type() == Gio.FileType.REGULAR:
                 return self._remote_file_size(file)
@@ -986,6 +1047,10 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if entry is None:
             self._prune()
             entry = self._entries[path] = Entry(path, self._saved.get(path))
+        if (entry.real, entry.identity) != (real, identity):
+            self._unwatch(entry)   # another folder has taken its place
+            entry.real, entry.identity = real, identity
+            entry.next_scan = 0
         entry.add_file(file)
         self._request(entry, changed=True)
         return entry.text or PENDING
@@ -1003,8 +1068,11 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             self._folder.rstrip("/") + "/"))
 
     def _showing(self, entry):
-        # Nautilus keeps the open folder itself and those above it, but doesn't show them.
-        if f"{self._folder}/".startswith(entry.path.rstrip("/") + "/"):
+        # Nautilus keeps the open folder itself and those above it, but doesn't show them,
+        # unless another window does. Then it also keeps what is beside them.
+        if f"{self._folder}/".startswith(entry.path.rstrip("/") + "/") and not any(
+                other.parent == entry.parent and other is not entry and other.files()
+                for other in self._entries.values()):
             return False
         return (self._visibility.showing_in(entry.parent)
                 or self._in_folder(entry) and self._visibility.showing_in(self._folder))
@@ -1016,21 +1084,38 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if entry.busy:
             entry.changed = entry.changed or changed
             return
-        wait = entry.next_scan - time.monotonic()
-        if wait <= 0:
-            entry.changed = False
+        now = time.monotonic()
+        if entry.next_scan <= now:
+            real = self._mounts.locate(entry.path)
+            if real != entry.real:   # a link leads elsewhere now
+                self._unwatch(entry)
+                entry.real, entry.identity = real, None
+            entry.changed = entry.confirm = False
             self._scanner.add(entry)
-        elif changed and not entry.timer:
-            entry.timer = GLib.timeout_add(int(wait * 1000) + 1, self._retry, entry)
+        elif not entry.timer:
+            self._wait(entry, entry.next_scan - now)
+
+    def _wait(self, entry, seconds):
+        # Those that end at about the same time do so together, to be measured in one go.
+        end = math.ceil((time.monotonic() + seconds) / TOGETHER) * TOGETHER
+        entry.timer = GLib.timeout_add(
+            int((end - time.monotonic()) * 1000) + 1, self._retry, entry)
 
     def _retry(self, entry):
         entry.timer = 0
-        if entry.files():
-            self._request(entry)
+        if entry.files() and not entry.covered:   # it may have been measured meanwhile
+            if entry.confirm and self._scanner.at_work(entry):
+                self._wait(entry, TOGETHER)   # what has no size yet goes first
+            else:
+                self._request(entry)
         return GLib.SOURCE_REMOVE
 
     def _show_result(self, entry, directories, complete):
         self._saved.set(entry.path, entry.total)
+        # There may be a hard link now, or a directory that was made just before the watches
+        # were set. That goes unnoticed on disks that keep times to 2 s only.
+        if not complete or len(directories) != entry.directories:
+            entry.all_watched = False
         entry.covered = entry.all_watched and not entry.changed and bool(entry.total)
         entry.text = format_total(*entry.total) if entry.total else UNKNOWN
         files = entry.files()
@@ -1043,36 +1128,39 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 file.add_string_attribute(ATTRIBUTE, entry.text)
                 self._last_result = time.monotonic()
         if (directories and not entry.all_watched and self._showing(entry)
-                and not self._mounts.is_remote(entry.path)):
+                and not self._mounts.is_remote(entry.real)):
             self._watch(entry, directories, complete)
-        if entry.changed:
+        if entry.changed or entry.confirm:
             entry.changed = False
             self._request(entry, changed=True)
 
     @staticmethod
     def _changed_since(path, moment):
         try:
-            changed_at = os.lstat(path).st_mtime_ns
+            info = os.lstat(path)
         except OSError:
             return True
-        return moment <= changed_at <= time.time_ns() + CLOCK_LAG   # not set by a program
+        latest = time.time_ns() + CLOCK_LAG   # a program can set a time in the future
+        return any(moment <= changed_at <= latest   # the second is also when it was moved
+                   for changed_at in (info.st_mtime_ns, info.st_ctime_ns))
 
     def _watch(self, entry, directories, complete):
         """Watch these, which complete says is all of them.
 
-        A file may have changed since the folder was measured. So it only counts as
-        covered once it has been measured again. That is done now if a directory has:
-        looking is quick, as they were read a moment ago."""
+        Something may have changed since the folder was measured. So it is measured once
+        more, and only counts as covered after that."""
         watched = (self._watches.watch(entry, directories) and complete
-                   and not self._mounts.shares_inside(entry.path))
+                   and not self._mounts.shares_inside(entry.real))
         if any(self._changed_since(path, entry.measured_at) for path in directories):
             entry.changed = True
         # If something changed, there may be new directories that need watching too.
         entry.all_watched = watched and not entry.changed
+        entry.directories = len(directories)
+        entry.confirm = entry.all_watched
 
     def _mounts_changed(self):
         for entry in list(self._entries.values()):
-            mounts = self._mounts.around(entry.path)
+            mounts = self._mounts.around(entry.real)
             if entry.mounts not in (None, mounts):
                 entry.mounts = mounts
                 self._unwatch(entry)
@@ -1085,7 +1173,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             return
         if directories_changed:
             entry.all_watched = False   # so the new ones get watched too
-        entry.covered = False
+        entry.covered = entry.confirm = False
         self._request(entry, changed=True)
 
     def _unwatch(self, entry):

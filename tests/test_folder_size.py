@@ -1,5 +1,6 @@
 """Unit tests for the parts that need no files or processes."""
 
+import os
 import random
 
 import pytest
@@ -60,6 +61,24 @@ def test_partial_total_is_marked_and_still_sorts():
     ("/home/me/cloud/x", False), ("/home/me/nas2", True)])
 def test_only_local_disks_are_measured(mounts, path, local):
     assert mounts.is_local(path) is local
+
+
+def test_links_are_followed_but_not_into_a_share(mounts, monkeypatch):
+    links = {"/home/me/a": "nas/x", "/home/me/b": "/home/./me/a/../y", "/c": "home/me",
+             "/home/me/round": "round", "/home/me/up": "../../data/photos"}
+
+    def readlink(path):
+        assert not path.startswith("/home/me/nas/") and path != "/home/me/nas"
+        if path not in links:
+            raise OSError
+        return links[path]
+
+    monkeypatch.setattr(os, "readlink", readlink)
+    for path, real in (("/", "/"), ("/home/me", "/home/me"), ("/c/a/z", "/home/me/nas/x/z"),
+                       ("/home/me/b", "/home/me/nas/y"), ("/c/up/z", "/data/photos/z"),
+                       ("/home/me/round/z", "/home/me/round/z")):
+        assert mounts.real(path) == real
+        assert mounts.real(path) == real   # remembered
 
 
 def test_shares_are_recognised(mounts):
