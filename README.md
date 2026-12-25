@@ -35,8 +35,8 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
   known size at once after a restart.
 - Works only while the column is visible, at low priority, and stops when you leave the
   folder.
-- Goes easy on hard drives: it reads files in the order they are stored in, one place at a
-  time.
+- Goes easy on hard drives: it reads in about the order in which things are stored, to
+  keep the drive from jumping back and forth.
 - Measures network shares too, whether mounted (NFS, SMB, sshfs) or opened in Nautilus
   (`smb://`, `sftp://`). Only separate processes touch them, one per share, so a server
   that stops answering doesn't freeze Nautilus.
@@ -55,19 +55,23 @@ are not.
 
 ## Limits
 
-- At most 16,384 directories are watched for changes, 4,096 of them in any one folder, or
-  less if the system allows fewer. For anything beyond that, click in the folder or press
-  F5.
-- Network shares can't be watched. They are measured again, at most once a minute, when
-  you come back to them, click in the folder or press F5.
-- A folder that takes long to measure is measured less often: after 20 times as long as
-  it took, but 2 minutes are usually enough, or an hour on a share.
-- A change made through another name of the same file, a hard link outside the folder,
-  shows when you click in the folder.
-- With two windows open, the size of a folder that the other window is in only updates by
-  itself if there are other folders beside it.
-- If two parts of one other disk are mounted inside a folder, only the first is counted.
-- Btrfs subvolumes that aren't mounted separately, such as snapshots, aren't counted.
+- **Very large folders.** Changes show by themselves in folders with up to 4,096
+  directories inside, and 16,384 in all, or fewer if your system allows fewer. Beyond
+  that, click in the folder or press F5.
+- **Slow folders.** The longer a folder takes to measure, the longer it rests before it is
+  measured again, even if you click or press F5. If it took a tenth of a second, that is 2
+  seconds; if it took 1 second, 20 seconds; if it took 6 to 30 seconds, 2 minutes. Beyond
+  that it is 4 times as long as it took. The last size stays visible meanwhile.
+- **Network shares.** Changes there don't show by themselves. Click in the folder, press
+  F5, or leave it and come back. Folders on a share rest for at least a minute, and slow
+  ones for up to an hour or more.
+- **Hard links.** If a file also has a name outside the folder and is changed through that
+  one, the new size shows when you click in the folder.
+- **Two windows.** If one window is inside a folder that another window shows, its size
+  there updates by itself only if there are other folders next to it. Otherwise, click.
+- **Other disks.** If two parts of the same disk are mounted inside a folder, only the
+  first is counted.
+- **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted.
 
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a
 terminal: errors from the extension are printed there.
@@ -118,12 +122,13 @@ is its version 1.2.0 next to version 1.3.1 of this one.
 
 ### Performance
 
-Medians of 3 runs in Nautilus 48.0. By the numbers this one is ahead on 20, level on 2 and
-behind on 8: 1, 6, 15, 16, 25, 27, 29 and 30. Nobody will notice a difference of less than
-0.1 s, and the runs vary by about that much. All sizes shown were right in both.
+Each number is the middle one of 3 runs in Nautilus 48.0. This one is ahead on 20 rows,
+level on 2 and behind on 8: 1, 6, 15, 16, 25, 27, 29 and 30. Differences of less than about
+0.1 s mean little, as the runs vary by that much. All sizes shown were right in both.
 
-The rows follow a rule and the folders were new to both programs. Everything needed to
-repeat or dispute this, raw results included, is in [benchmark](benchmark/README.md).
+The rows were chosen by a rule, and the test folders were new to both programs. Everything
+needed to repeat or dispute this, raw results included, is in
+[benchmark](benchmark/README.md).
 
 | | Disk | | This | show-folder-size-nautilus |
 |---|---|---|---|---|
@@ -158,8 +163,9 @@ repeat or dispute this, raw results included, is in [benchmark](benchmark/README
 | 29 | SSD | A file inside changing 10 times a second for 20 s: processor time added | 0.31 s | 0.02 s |
 | 30 | SSD | Home folder: most memory added, helper processes included | 32 MB | 20 MB |
 
-"Added" and "alone" are compared with Nautilus without an extension. Times count from
-opening the folder, with none of its contents in memory except after a restart.
+"Alone" is Nautilus without an extension, and "added" is what an extension needs on top of
+that. Times count from opening the folder. Except after a restart, nothing in it had been
+read before.
 
 - **Home folder:** 22 folders with 81,000 scattered files, 47 GB in all. **Small
   folders:** 4 to 16 files each.
@@ -167,20 +173,22 @@ opening the folder, with none of its contents in memory except after a restart.
 - **HDD:** simulated. A small program answers each read only after the time a 7,200 rpm
   drive needs to move its head and wait for the platter: 87 random reads and 130 MB a
   second. It is a model, not a real drive.
-- **16:** this one lets other programs go first, so it takes longer when they never pause.
-- **20 and 21:** made in a folder with 130 directories inside. The other extension waits 1 s
-  on purpose, to collect changes. It watches every level in folders with up to 32
-  directories, so there it would notice 21 as well. Here it does when the folder is next
-  shown.
-- **22 and 23:** the other program reads at random for 6 s from when the folder is opened.
-  Letting it go first has a price: on the hard drive, 14 of the 22 sizes had shown after
-  9 s, against 20 for the other extension. It also depends on the disk's scheduler; this
-  was `mq-deadline`.
-- **25 to 27:** in the 20 s from when the folder is opened. This one measures every folder
-  twice, to be sure that nothing changed before it was watched.
-- **30:** separate processes need memory of their own. They keep Nautilus responsive (18).
-- **29:** the change is 2 levels down in the same folder as 20 and 21. The other extension
-  doesn't notice it, so it has nothing to do.
+- **Row 16:** this one lets other programs go first, so it takes longer when they never
+  pause.
+- **Rows 20 and 21:** the change is made in a folder with 130 directories inside. The other
+  extension waits 1 s on purpose, to collect changes. It watches all levels only in folders
+  with up to 32 directories, where it would notice 21 as well. In this one it notices it
+  when the folder is next shown.
+- **Rows 22 and 23:** another program reads at random for 6 s from when the folder is
+  opened. Letting it go first has a price: on the hard drive, 14 of the 22 sizes had shown
+  after 9 s, against 20 for the other extension. The result also depends on how Linux
+  shares out the disk; this was with the `mq-deadline` scheduler.
+- **Rows 25 to 27:** counted for 20 s from when the folder is opened. This one measures every
+  folder twice, to catch what changed before it was watching.
+- **Row 29:** the file is 2 levels down in the folder of rows 20 and 21. The other extension
+  doesn't notice the change, so it has nothing to do.
+- **Row 30:** this one uses separate processes, which need memory of their own. They keep
+  Nautilus responsive (row 18).
 
 ## Development
 
