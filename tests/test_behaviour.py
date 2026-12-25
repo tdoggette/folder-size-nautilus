@@ -222,7 +222,7 @@ def test_folders_measure_the_same_as_du(tmp_path, monkeypatch, measure, workers,
         assert not complete   # as another name could be outside
         found = subprocess.check_output(["find", roots[index], "-type", "d"], text=True)
         assert sorted(directories) == sorted(found.splitlines())
-    assert directories[0] == str(larger)
+        assert directories[0] == str(roots[index])
 
 
 def test_small_folders_are_finished_first(tmp_path):
@@ -592,6 +592,194 @@ def test_a_time_in_the_future_is_not_a_change(extension, scans, tmp_path, limit)
     assert run_until(done(file))
     run_for(0.6)
     assert len(scans) <= 2
+
+
+@pytest.mark.parametrize("nautilus_knows", ["before", "after"])
+def test_renamed_folder_without_being_told(extension, tmp_path, nautilus_knows):
+    """Nautilus 50 changes the file's path and says nothing."""
+    make(tmp_path / "d/a", 1000)
+    file = show(extension, tmp_path / "d")
+    assert run_until(lambda: extension._entries[file.path].covered)
+    if nautilus_knows == "before":
+        file.path = str(tmp_path / "e")
+    (tmp_path / "d").rename(tmp_path / "e")
+    if nautilus_knows == "after":
+        run_for(0.05)
+        file.path = str(tmp_path / "e")
+    assert run_until(lambda: file.path in extension._entries
+                     and extension._entries[file.path].covered)
+    assert file.shown == "1.0 kB"
+    make(tmp_path / "e/b", 2000)
+    assert run_until(lambda: file.shown == "3.0 kB")
+
+
+def test_many_folders_deleted_at_once(extension, tmp_path, monkeypatch):
+    """Going through all of them for each one would freeze Nautilus."""
+    files = []
+    for number in range(100):
+        make(tmp_path / f"d{number}/a", 1000)
+        files.append(show(extension, tmp_path / f"d{number}"))
+    assert run_until(lambda: all(entry.covered for entry in extension._entries.values()))
+    looked = []
+    look = fs.Entry.renamed_files
+    monkeypatch.setattr(fs.Entry, "renamed_files", lambda entry: looked.append(1) or look(entry))
+    for number, file in enumerate(files):
+        file.path = "/gone"
+        shutil.rmtree(tmp_path / f"d{number}")
+    run_for(1)
+    assert len(looked) < 100 * 30
+
+
+def test_renamed_while_being_measured(extension, tmp_path):
+    make(tmp_path / "new folder/a", 1000)
+    file = show(extension, tmp_path / "new folder")
+    (tmp_path / "new folder").rename(tmp_path / "d")
+    file.path = str(tmp_path / "d")
+    assert run_until(lambda: file.shown == "1.0 kB")
+
+
+@pytest.mark.parametrize("knows", ["before", "later"])
+def test_renamed_halfway_through(extension, tmp_path, knows):
+    for number in range(1500):
+        make(tmp_path / f"d/{number}/in/a", 2000)
+    for number, delay in enumerate((0.03, 0.05, 0.08, 0.12)):
+        before = tmp_path / (f"d{number}" if number else "d")
+        after = tmp_path / f"d{number + 1}"
+        file = show(extension, before)
+        run_for(delay)
+        if knows == "before":
+            file.path = str(after)
+        before.rename(after)
+        if knows == "later":
+            run_for(0.05)
+            file.path = str(after)
+        assert run_until(lambda: file.path in extension._entries and file.shown == "3.0 MB"
+                         and extension._entries[file.path].covered)
+
+
+@pytest.mark.parametrize("last", ["f", "d"])
+def test_renamed_again_before_nautilus_knows(extension, tmp_path, last):
+    make(tmp_path / "d/a", 1000)
+    file = show(extension, tmp_path / "d")
+    assert run_until(lambda: extension._entries[file.path].covered)
+    (tmp_path / "d").rename(tmp_path / "e")
+    (tmp_path / "e").rename(tmp_path / last)
+    file.path = str(tmp_path / "e")
+    run_for(0.05)
+    file.path = str(tmp_path / last)
+    run_for(0.2)
+    assert file.shown == "1.0 kB"
+    make(tmp_path / last / "b", 2000)
+    assert run_until(lambda: file.shown == "3.0 kB")
+
+
+def test_renamed_and_replaced_at_once(extension, tmp_path):
+    make(tmp_path / "d/a", 1000)
+    first = show(extension, tmp_path / "d")
+    assert run_until(lambda: extension._entries[first.path].covered)
+    (tmp_path / "d").rename(tmp_path / "e")
+    make(tmp_path / "d/a", 5000)
+    first.path = str(tmp_path / "e")
+    second = show(extension, tmp_path / "d")
+    make(tmp_path / "e/b", 2000)
+    assert run_until(lambda: first.shown == "3.0 kB" and second.shown == "5.0 kB")
+
+
+def test_renamed_in_a_nautilus_that_tells(extension, tmp_path, scans):
+    make(tmp_path / "d/a", 1000)
+    file = show(extension, tmp_path / "d")
+    assert run_until(lambda: extension._entries[file.path].covered)
+    scans.clear()
+    (tmp_path / "d").rename(tmp_path / "e")
+    file.path = str(tmp_path / "e")
+    extension.update_file_info(file)
+    run_for(1)
+    assert file.shown == "1.0 kB"
+    assert len(scans) == 2   # and once more after watching it
+
+
+def test_change_inside_after_the_parent_was_renamed(extension, tmp_path):
+    make(tmp_path / "top/d/a", 1000)
+    file = show(extension, tmp_path / "top/d")
+    assert run_until(lambda: extension._entries[file.path].covered)
+    (tmp_path / "top").rename(tmp_path / "other")
+    file.path = str(tmp_path / "other/d")
+    make(tmp_path / "other/d/b", 2000)
+    assert run_until(lambda: file.shown == "3.0 kB")
+
+
+def test_deleted_folder_that_nautilus_keeps_is_left_alone(extension, tmp_path, scans):
+    extension.get_background_items(FakeFile(tmp_path))
+    make(tmp_path / "d/a", 1000)
+    file = show(extension, tmp_path / "d")
+    assert run_until(lambda: extension._entries[file.path].covered)
+    shutil.rmtree(tmp_path / "d")
+    run_for(1)
+    scans.clear()
+    run_for(1)
+    assert not scans
+
+
+def test_link_to_a_share_in_place_of_a_renamed_parent(extension, share, tmp_path, monkeypatch):
+    make(tmp_path / "top/d/a", 1000)
+    make(share / "d/a", 1000)
+    file = show(extension, tmp_path / "top/d")
+    assert run_until(lambda: extension._entries[file.path].covered)
+    (tmp_path / "top").rename(tmp_path / "other")
+    (tmp_path / "top").symlink_to(share)
+    run_for(fs.Mounts.TTL + 0.1)
+    touched = []
+    lstat = os.lstat
+    monkeypatch.setattr(os, "lstat", lambda path, *args, **options: touched.append(str(path))
+                        or lstat(path, *args, **options))
+    (tmp_path / "other/d/new").mkdir()
+    run_for(1)
+    inside = (str(tmp_path / "top") + "/", str(share) + "/")
+    assert not [path for path in touched if path.startswith(inside)]
+
+
+def test_parent_renamed_while_some_are_measured(extension, tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "MAX_BATCH", 1)
+    monkeypatch.setattr(fs, "MAX_JOBS", 1)
+    for number in range(6):
+        for inside in range(400):
+            make(tmp_path / f"top/{number}/{inside}/a", 1000)
+    files = [show(extension, tmp_path / f"top/{number}") for number in range(6)]
+    run_for(0.1)
+    (tmp_path / "top").rename(tmp_path / "other")
+    for number, file in enumerate(files):
+        file.path = str(tmp_path / f"other/{number}")
+    assert run_until(lambda: all(file.shown == "400.0 kB" for file in files))
+
+
+@pytest.mark.parametrize("last", ["d", "f"])
+def test_renamed_twice_while_measured(extension, tmp_path, monkeypatch, last):
+    make(tmp_path / "d/a", 1000)
+    file = show(extension, tmp_path / "d")
+    show_result = extension._show_result
+
+    def rename_first(entry, *args):
+        monkeypatch.setattr(extension._scanner, "_on_result", show_result)
+        if last != "d":
+            (tmp_path / "d").rename(tmp_path / last)
+        file.path = str(tmp_path / "e")   # Nautilus only knows of the first
+        GLib.timeout_add(50, lambda: setattr(file, "path", str(tmp_path / last)))
+        show_result(entry, *args)
+
+    monkeypatch.setattr(extension._scanner, "_on_result", rename_first)
+    assert run_until(lambda: file.shown == "1.0 kB")
+
+
+def test_folders_inside_a_renamed_one(extension, tmp_path):
+    make(tmp_path / "top/d/a", 1000)
+    extension.get_background_items(FakeFile(tmp_path / "top"))
+    file = show(extension, tmp_path / "top/d")
+    assert run_until(lambda: extension._entries[file.path].covered)
+    (tmp_path / "top").rename(tmp_path / "other")
+    file.path = str(tmp_path / "other/d")
+    make(tmp_path / "other/d/b", 2000)
+    extension.get_background_items(FakeFile(tmp_path / "other"))
+    assert run_until(lambda: file.shown == "3.0 kB")
 
 
 @pytest.mark.parametrize("how", ["made again", "swapped"])

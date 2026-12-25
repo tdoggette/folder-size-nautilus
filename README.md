@@ -81,7 +81,8 @@ terminal: errors from the extension are printed there.
 [That project](https://github.com/doggylover314/show-folder-size-nautilus) has the same
 aim and prompted the live updates and saved sizes here. It does much more around the
 column: packages, updates, settings, indexing and KDE. This one is only the column. Below
-is its version 1.2.0 next to version 1.3.1 of this one.
+is its version 1.2.0 next to version 1.3.1 of this one. Since then only 1.3.2 has come out,
+which fixes sizes of renamed folders in Nautilus 50, so the times were not taken again.
 
 ### Features
 
@@ -219,6 +220,8 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
 - **What changed meanwhile.** Watches can only be set once a folder's directories are
   known. So a folder is measured once more after that, when nothing else is being
   measured, and only then counts as fully watched.
+- **Renamed folders.** Nautilus 50 doesn't tell extensions that a file was renamed, as
+  older versions did, so the extension looks for that itself.
 - **Links.** A folder can be opened through a link that leads to a share, so links are
   followed first, one step at a time and never into a share.
 - **inotify directly.** With thousands of directories that needs less time and memory than

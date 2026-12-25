@@ -314,7 +314,7 @@ import struct  # noqa: E402
 
 from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
 
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 
 # All extensions share these names, and the provider class's name, so they must
 # be unique. COLUMN is saved in the user's settings: changing it hides the column.
@@ -342,6 +342,7 @@ READ_SIZE = 1 << 19       # bytes of changes to take in at once: 16,384, if name
 WATCH_PAUSE = 300         # milliseconds between looks at what changed
 CLOCK_LAG = 10_000_000    # nanoseconds that file times can be behind the clock
 TOGETHER = 1              # seconds: scans that have to wait start together this often
+RENAME_LOOKS = 7          # how often, with that pause, to look whether Nautilus has renamed files
 ECHO_TIME = 3             # Nautilus reacts to a new result for up to this long
 
 PENDING, UNKNOWN, NOT_MEASURED = "…", "?", "—"
@@ -614,13 +615,21 @@ class Entry:
         self.covered = False   # and was when last measured, so no change goes unseen
 
     def add_file(self, file):
-        self.refs = [ref for ref in self.refs if ref() not in (None, file)]
+        self.drop_file(file)
         self.refs.append(file.weak_ref())
 
     def files(self):
         return [file for file in (ref() for ref in self.refs)
                 if file is not None and not file.is_gone()
                 and file.get_location().get_path() == self.path]
+
+    def renamed_files(self):
+        return [file for file in (ref() for ref in self.refs)
+                if file is not None and not file.is_gone()
+                and file.get_location().get_path() != self.path]
+
+    def drop_file(self, file):
+        self.refs = [ref for ref in self.refs if ref() not in (None, file)]
 
 
 class Watches:
@@ -977,6 +986,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         self._folder = None
         self._prune_at = MAX_ENTRIES
         self._last_result = float("-inf")
+        self._looks = 0   # still to come, for renamed files
         self._saved = SavedSizes()
         self._mounts = Mounts()
         self._mounts.on_change = self._mounts_changed
@@ -1048,7 +1058,9 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             self._prune()
             entry = self._entries[path] = Entry(path, self._saved.get(path))
         if (entry.real, entry.identity) != (real, identity):
-            self._unwatch(entry)   # another folder has taken its place
+            if entry.identity:   # another folder has taken its place
+                self._look_for_renamed()
+            self._unwatch(entry)
             entry.real, entry.identity = real, identity
             entry.next_scan = 0
         entry.add_file(file)
@@ -1103,6 +1115,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     def _retry(self, entry):
         entry.timer = 0
+        self._follow_renamed(entry)
         if entry.files() and not entry.covered:   # it may have been measured meanwhile
             if entry.confirm and self._scanner.at_work(entry):
                 self._wait(entry, TOGETHER)   # what has no size yet goes first
@@ -1118,8 +1131,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             entry.all_watched = False
         entry.covered = entry.all_watched and not entry.changed and bool(entry.total)
         entry.text = format_total(*entry.total) if entry.total else UNKNOWN
+        self._follow_renamed(entry)
+        if not entry.total:   # perhaps because of that
+            self._look_for_renamed()
         files = entry.files()
         if not files:
+            self._maybe_renamed(entry)
             self._unwatch(entry)
             self._scanner.drop_unused()
             return
@@ -1149,6 +1166,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
         Something may have changed since the folder was measured. So it is measured once
         more, and only counts as covered after that."""
+        if not self._is_there(entry):
+            self._look_for_renamed()
         watched = (self._watches.watch(entry, directories) and complete
                    and not self._mounts.shares_inside(entry.real))
         if any(self._changed_since(path, entry.measured_at) for path in directories):
@@ -1168,11 +1187,14 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                     file.invalidate_extension_info()   # Nautilus will ask again
 
     def _changed(self, entry, directories_changed):
-        if not entry.files():
-            self._unwatch(entry)
-            return
         if directories_changed:
             entry.all_watched = False   # so the new ones get watched too
+        if directories_changed and not self._is_there(entry):
+            self._look_for_renamed()
+        if not entry.files():
+            self._maybe_renamed(entry)
+            self._unwatch(entry)
+            return
         entry.covered = entry.confirm = False
         self._request(entry, changed=True)
 
@@ -1180,7 +1202,53 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         self._watches.watch(entry, [])
         entry.all_watched = entry.covered = False
 
+    def _follow_renamed(self, entry):
+        """Nautilus 50 doesn't call update_file_info for a file that was renamed."""
+        for file in entry.renamed_files():
+            now = self._entries.get(file.get_location().get_path())
+            if now and file in now.files():   # an older Nautilus, which did tell
+                entry.drop_file(file)
+                continue
+            text = self._text_for(file)
+            if text == UNKNOWN:   # renamed again, and Nautilus is yet to find out
+                continue
+            entry.drop_file(file)
+            if text != PENDING or not entry.total:   # else the old size will do for now
+                file.add_string_attribute(ATTRIBUTE, text)
+
+    def _follow_all_renamed(self):
+        for entry in list(self._entries.values()):
+            self._follow_renamed(entry)
+
+    def _maybe_renamed(self, entry):
+        """It has no files, perhaps because it was renamed, and others with it."""
+        self._look_for_renamed()
+        if entry.renamed_files() and not entry.timer:   # it may get its old name back
+            self._wait(entry, MIN_INTERVAL)
+
+    def _is_there(self, entry):
+        """Whether the same local folder still has this path."""
+        if self._mounts.locate(entry.path) != entry.real:   # it may lead to a share now
+            return False
+        try:
+            info = os.lstat(entry.real)
+        except OSError:
+            return False
+        return (info.st_dev, info.st_ino) == entry.identity
+
+    def _look_for_renamed(self):
+        """Do that for all folders in a while, as Nautilus may find out later than this."""
+        if not self._looks:
+            GLib.timeout_add(WATCH_PAUSE, self._look)
+        self._looks = RENAME_LOOKS
+
+    def _look(self):
+        self._follow_all_renamed()
+        self._looks -= 1
+        return self._looks > 0
+
     def _refresh_folder(self):
+        self._follow_all_renamed()
         self._scanner.drop_unused()
         for entry in list(self._entries.values()):
             if self._in_folder(entry) and not entry.covered and entry.files():
@@ -1191,7 +1259,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if len(self._entries) < self._prune_at:
             return
         for path, entry in list(self._entries.items()):
-            if not (entry.timer or entry.busy or entry.files()):
+            if not (entry.timer or entry.busy or entry.files() or entry.renamed_files()):
                 self._unwatch(entry)
                 del self._entries[path]
         # If most are in use, looking at all of them again for each new one is slow.
