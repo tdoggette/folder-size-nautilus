@@ -101,125 +101,30 @@ are not.
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a
 terminal: errors from the extension are printed there.
 
-## Compared with show-folder-size-nautilus
+## Compared with the others
 
-[That project](https://github.com/doggylover314/show-folder-size-nautilus) has the same
-aim and prompted the live updates and saved sizes here. It does much more around the
-column: packages, updates, settings, indexing and KDE. This one is only the column. Below
-is its version 1.2.0 next to version 1.3.1 of this one. Since then only 1.3.2 to
-1.3.5 have come out. They fix sizes of renamed folders in Nautilus 50, sizes with several
-windows open, and measuring for closed windows. 1.3.5 also stops measuring
-shares (rows 7 and 8). 1.3.4 and 1.3.5 spare hard drives more,
-which makes it slower there: row 12 took about 2.2 s in two runs, so that one is now behind.
-Their development version has caught up with many small folders and does rows 2 and 6 of the
-features too. The tables will be redone when it is released.
+These are all the Nautilus extensions for folder sizes that we could find, each as you get it by
+following its own instructions, on 29 December 2026.
 
-### Features
+### What each one is
 
-| | | This | show-folder-size-nautilus |
-|---|---|---|---|
-| | **The column** | | |
-| 1 | Sorts by real size | yes | yes |
-| 2 | Sizes of files in the same column | yes | no, as Nautilus's Size column has them |
-| 3 | Updates while you watch | any depth, up to 4,096 directories in a folder and 16,384 in all | any depth in folders with up to 32 directories, otherwise the top level |
-| 4 | Shows the last known sizes after a restart | up to 4,096 | up to 1,000,000, adjustable |
-| 5 | File with several hard links | counted once, like `du` | counted for each link, like Properties |
-| 6 | Folder that can't be fully read | marked `≥` | not marked |
-| 7 | Shares opened in Nautilus, such as `smb://` | as in the Size column, on purpose | no, blank |
-| 8 | Shares mounted as folders | as in the Size column, on purpose | yes |
-| 9 | Share mounted inside a local folder | left out | included |
-| 10 | Other disks mounted inside a folder | included | included |
-| | **How it works** | | |
-| 11 | Where the measuring is done | separate processes at low priority | 4 threads inside Nautilus, starting no other programs |
-| 12 | Hard drives | read in stored order, one place at a time | no special handling |
-| 13 | When you leave the folder | stops | carries on and saves the results |
-| 14 | While the column is hidden | measures nothing | still measures and saves the results |
-| | **Only in show-folder-size-nautilus** | | |
-| 15 | Measuring your home folder at login, so that sizes are ready | no | yes, with the packages; can be turned off |
-| 16 | Measuring whole drives ahead of time | no | yes, with a command or a window |
-| 17 | Faster folder sizes in KDE's Dolphin | no | yes, on Fedora, with a patched Dolphin |
-| 18 | Packages to open and install without a terminal | no | `.deb` and `.rpm` |
-| 19 | Updates along with the system's | no, run the install command again | yes, from its own signed repositories |
-| 20 | Installs for all users at once | no | yes, with the packages |
-| 21 | Settings, in a window or a file | none | where sizes are saved, or not at all; sorting by size; login indexing |
-| 22 | Taking over sizes saved by an older version | no | yes |
-| 23 | Log for finding problems | errors only | yes, can be turned on |
-| 24 | A list of everything it writes and where | short | detailed |
-| | **Installing** | | |
-| 25 | Nautilus versions | 43 and later; tried on 46, 48 and 50 | 3.x to 51; tried on 46 and 51 |
-| 26 | Installing from a terminal | one command, on any distribution | a package, or a script on any distribution |
-| 27 | What gets installed | one file in your home folder | the extension, two programs, a login entry and a package source; or just one file |
-| 28 | Uninstalling | also removes the column and saved sizes | leaves the column ticked and the saved sizes |
+| | In short | Good if you want |
+|---|---|---|
+| **This one** (1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that stay right by themselves, without looking after anything |
+| [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus) (1.2.0) | A column with a lot around it: packages, automatic updates, settings, measuring ahead of time, KDE | an installation without a terminal, updates with the system's, or sizes ready before you look |
+| [nautilus-foldersize](https://github.com/kodejeet/nautilus-extensions) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection |
+| [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and don't mind that it stops counting after 2 seconds |
+| [foldersize](https://github.com/nautilus-extensions/foldersize) (0.4.0) | A column for Nautilus, Caja and Nemo, with settings and an off switch in the menu | the same in several file managers |
+| [nautilus-folder-size](https://github.com/Castore1977/nautilus-folder-size) | A small column around `du`, in Italian | something simple, with "measure again" in the menu |
+| [nautilus-all-folder-size-calculation](https://github.com/ismdevteam/nautilus-all-folder-size-calculation) (1.2) | A small column in MB | nothing for now: it leaves out most of what is in subfolders |
 
-### Performance
+### How they behave
 
-Each number is the middle one of 3 runs in Nautilus 48.0. 1.3.1 of this one is ahead on 20 rows,
-level on 2 and behind on 8: 1, 6, 15, 16, 25, 27, 29 and 30. Differences of less than about
-0.1 s mean little, as the runs vary by that much. All sizes shown were right in both.
+@@BEHAVE@@
 
-The rows were chosen by a rule, and the test folders were new to both programs. Everything
-needed to repeat or dispute this, raw results included, is in
-[benchmark](benchmark/README.md).
+### How fast they are
 
-| | Disk | | This | show-folder-size-nautilus |
-|---|---|---|---|---|
-| 1 | SSD | Home folder: first size | 0.26 s | 0.24 s |
-| 2 | SSD | Home folder: all sizes | 0.65 s | 0.80 s |
-| 3 | SSD | 2,000 small folders: first size | 2.33 s | 3.71 s |
-| 4 | SSD | 2,000 small folders: all sizes | 2.44 s | 3.71 s |
-| 5 | SSD | 8 folders of 25,000 files: first size | 0.44 s | 0.50 s |
-| 6 | SSD | 8 folders of 25,000 files: all sizes | 0.87 s | 0.70 s |
-| 7 | HDD | Home folder: first size | 0.41 s | 0.41 s |
-| 8 | HDD | Home folder: all sizes | 4.70 s | 27.9 s |
-| 9 | HDD | 2,000 small folders: first size | 2.92 s | 4.33 s |
-| 10 | HDD | 2,000 small folders: all sizes | 3.33 s | 4.33 s |
-| 11 | HDD | 8 folders of 25,000 files: first size | 0.81 s | 1.12 s |
-| 12 | HDD | 8 folders of 25,000 files: all sizes | 1.40 s | 1.55 s |
-| 13 | SSD | Home folder: all, after restarting Nautilus | 0.23 s | 0.25 s |
-| 14 | SSD | 2,000 small folders: all, after restarting Nautilus | 1.80 s | 3.17 s |
-| 15 | SSD | 8 folders of 25,000 files: all, after restarting Nautilus | 0.21 s | 0.20 s |
-| 16 | SSD | Home folder: all sizes while every processor core is busy | 2.49 s | 1.35 s |
-| 17 | SSD | Home folder: longest freeze (alone: 0.05 s) | 0.06 s | 0.06 s |
-| 18 | SSD | 2,000 small folders: longest freeze (alone: 0.21 s) | 0.23 s | 0.84 s |
-| 19 | SSD | 8 folders of 25,000 files: longest freeze (alone: 0.07 s) | 0.06 s | 0.07 s |
-| 20 | SSD | Time for a change 1 level down to show | 0.04 s | 1.04 s |
-| 21 | SSD | Time for a change 12 levels down to show | 0.04 s | never |
-| 22 | SSD | Home folder: reads per second left for another program (alone: 33,703) | 34,463 | 32,848 |
-| 23 | HDD | Home folder: reads per second left for another program (alone: 87) | 86 | 4 |
-| 24 | HDD | Disk reads in the 6 s after leaving the home folder | 0 | 1,143 |
-| 25 | SSD | Home folder: processor time added | 0.86 s | 0.50 s |
-| 26 | SSD | 2,000 small folders: processor time added | 0.77 s | 2.62 s |
-| 27 | SSD | 8 folders of 25,000 files: processor time added | 1.82 s | 1.04 s |
-| 28 | SSD | 2,000 small folders, column hidden: processor time added | 0.25 s | 2.49 s |
-| 29 | SSD | A file inside changing 10 times a second for 20 s: processor time added | 0.31 s | 0.02 s |
-| 30 | SSD | Home folder: most memory added, helper processes included | 32 MB | 20 MB |
-
-"Alone" is Nautilus without an extension, and "added" is what an extension needs on top of
-that. Times count from opening the folder. Except after a restart, nothing in it had been
-read before.
-
-- **Home folder:** 22 folders with 81,000 scattered files, 47 GB in all. **Small
-  folders:** 4 to 16 files each.
-- **SSD:** a virtual disk with about 34,000 random reads a second.
-- **HDD:** simulated. A small program answers each read only after the time a 7,200 rpm
-  drive needs to move its head and wait for the platter: 87 random reads and 130 MB a
-  second. It is a model, not a real drive.
-- **Row 16:** this one lets other programs go first, so it takes longer when they never
-  pause.
-- **Rows 20 and 21:** the change is made in a folder with 130 directories inside. The other
-  extension waits 1 s on purpose, to collect changes. It watches all levels only in folders
-  with up to 32 directories, where it would notice 21 as well. In this one it notices it
-  when the folder is next shown.
-- **Rows 22 and 23:** another program reads at random for 6 s from when the folder is
-  opened. Letting it go first has a price: on the hard drive, 14 of the 22 sizes had shown
-  after 9 s, against 20 for the other extension. The result also depends on how Linux
-  shares out the disk; this was with the `mq-deadline` scheduler.
-- **Rows 25 to 27:** counted for 20 s from when the folder is opened. This one measures every
-  folder twice, to catch what changed before it was watching.
-- **Row 29:** the file is 2 levels down in the folder of rows 20 and 21. The other extension
-  doesn't notice the change, so it has nothing to do.
-- **Row 30:** this one uses separate processes, which need memory of their own. They keep
-  Nautilus responsive (row 18).
+@@SPEED@@
 
 ## Development
 
