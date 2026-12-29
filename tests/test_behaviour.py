@@ -153,8 +153,11 @@ def state(job):
     pid = job._process.get_identifier()
     if pid is None:
         return None
-    with open(f"/proc/{pid}/stat", encoding="ascii") as file:
-        return file.read().rpartition(")")[2].split()[0]
+    try:
+        with open(f"/proc/{pid}/stat", encoding="ascii") as file:
+            return file.read().rpartition(")")[2].split()[0]
+    except (FileNotFoundError, ProcessLookupError):   # it has ended just now
+        return None
 
 
 def make(path, size):
