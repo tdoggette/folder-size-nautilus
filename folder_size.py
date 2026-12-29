@@ -23,7 +23,6 @@ FIRST_LOOK = 50           # folders with fewer things inside than this are finis
 SECOND_LOOK = 500         # and then those with fewer than this
 SHARE = 2000              # things a process looks at before it hands back what is left
 HAND_OUT = 125            # directories it gets for that: any more mostly come back
-BUSY = 0.4                # with this much of the time spent computing, a disk isn't slow
 REPORT_TIME = 0.04        # seconds between reports of small folders
 NICENESS = 10             # other programs first, but still get on if they never pause
 
@@ -50,15 +49,12 @@ class Walk:
         self.links = {}          # (device, inode): size, of files with several names
 
     def go(self, limit):
-        """Go on until limit more things were seen. Returns how much of the time that
-        took went into computing."""
-        start, computing = time.monotonic(), time.process_time()
+        """Go on until limit more things were seen."""
+        start = time.monotonic()
         limit += self.count
         while self.count < limit and self.more():
             self._look_in(*self.todo.pop()[1:])
-        took = time.monotonic() - start
-        self.seconds += took
-        return (time.process_time() - computing) / (took or 1)
+        self.seconds += time.monotonic() - start
 
     def more(self):
         if not self.todo:
@@ -126,15 +122,10 @@ class Walk:
 
 
 class Team:
-    """Finishes folders in several processes, unless the disk is slow.
+    """Finishes folders in several processes, or by itself if size is 1."""
 
-    Reading in several places at once is slower on a spinning disk. But not if it is all
-    in memory or was written in order, or if the disk only claims to be spinning."""
-
-    def __init__(self, size, spinning):
+    def __init__(self, size):
         self.size = size
-        self.spinning = spinning
-        self.slow = spinning or size == 1
         self.workers = []   # for each: (pipe to send work, pipe to get the result)
 
     def finish(self, walks):
@@ -147,11 +138,11 @@ class Team:
         while new or begun:
             yield None
             looked_at = {}   # index: walk
-            if self.slow and not working:
+            if self.size == 1:
                 index, walk, limit = self._choose(new, begun)
-                self._judge(walk.go(limit))
+                walk.go(limit)
                 looked_at[index] = walk
-            while not self.slow and len(working) < self.size:
+            while 1 < self.size > len(working):
                 chosen = self._choose(new, begun)
                 if not chosen:
                     break
@@ -169,9 +160,7 @@ class Team:
             for pipe in working and select.select(list(working), [], [])[0]:
                 worker, index, walk = working.pop(pipe)
                 idle.append(worker)
-                busy, found = marshal.load(pipe)
-                walk.add(*found)
-                self._judge(busy)
+                walk.add(*marshal.load(pipe))
                 looked_at[index] = walk
             for index, walk in looked_at.items():
                 if not walk.more() and all(walk is not other for *_, other in working.values()):
@@ -194,9 +183,6 @@ class Team:
                 return index, walk, SHARE
         return None
 
-    def _judge(self, busy):
-        self.slow = self.size == 1 or self.spinning and busy < BUSY
-
     def _add_worker(self):
         work, send = os.pipe()
         get, answer = os.pipe()
@@ -212,7 +198,8 @@ class Team:
                     while True:
                         limit, todo = marshal.load(work)   # fails when there is no more
                         walk = Walk(todo)
-                        marshal.dump((walk.go(limit), walk.found_out()), answer)
+                        walk.go(limit)
+                        marshal.dump(walk.found_out(), answer)
                         answer.flush()
             finally:
                 os._exit(0)
@@ -222,7 +209,7 @@ class Team:
         return self.workers[-1]
 
 
-def measure(roots, workers, spinning):
+def measure(roots, workers):
     """Yield (index in roots, result), the small ones first. The result is None if the
     folder is gone. In place of both, None says that the next may take a while, and False
     only that some time has passed."""
@@ -253,7 +240,7 @@ def measure(roots, workers, spinning):
                 larger.append((index, walks.pop(index)))
         for walk in walks.values():
             walk.more()
-    yield from Team(workers, spinning).finish(larger)
+    yield from Team(workers).finish(larger)
 
 
 def report(results, write):
@@ -284,7 +271,7 @@ def unpack(data):
     return results, data
 
 
-def main(limit, workers, spinning, skipped, included, *paths):
+def main(limit, workers, skipped, included, *paths):
     os.nice(NICENESS)
     skipped, included = int(skipped), int(included)
     Walk.limit = int(limit)
@@ -295,7 +282,7 @@ def main(limit, workers, spinning, skipped, included, *paths):
         sys.stdout.buffer.write(data)
         sys.stdout.buffer.flush()
 
-    report(measure(paths[skipped + included:], int(workers), spinning == "1"), write)
+    report(measure(paths[skipped + included:], int(workers)), write)
 
 
 # The rest is only for Nautilus. Leaving it out makes the helper start faster, and so does
@@ -314,7 +301,7 @@ import struct  # noqa: E402
 
 from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
 
-__version__ = "1.3.3"
+__version__ = "1.3.4"
 
 # All extensions share these names, and the provider class's name, so they must
 # be unique. COLUMN is saved in the user's settings: changing it hides the column.
@@ -330,6 +317,8 @@ MIN_INTERVAL = 2          # seconds before a folder may be measured again...
 MAX_INTERVAL = 120        # ...and the longest such wait
 COST_FACTOR = 20          # in between: this many times what the last scan took
 LEAST_FACTOR = 4          # and at least this many times, however long that is
+SPINNING_FACTOR = 50      # but always this many on a spinning disk: that is 2% of the time
+SPINNING_MAX_INTERVAL = 7 * 24 * 3600   # GLib can't wait for more than 49 days
 REMOTE_INTERVAL = 60      # the first two for network shares, where a scan is
 REMOTE_MAX_INTERVAL = 3600   # work for another computer too
 MAX_ENTRIES = 4096        # results remembered
@@ -341,6 +330,9 @@ FOLDER_SHARE = 4          # one folder gets at most one in this many of ours
 READ_SIZE = 1 << 19       # bytes of changes to take in at once: 16,384, if names are short
 WATCH_PAUSE = 300         # milliseconds between looks at what changed
 CLOCK_LAG = 10_000_000    # nanoseconds that file times can be behind the clock
+LOOK_TIME = 1             # seconds between looks at whether anybody can see what is measured
+RETURN_LOOKS = 60         # it goes on if the column is back within this many looks
+HIDDEN_LOOKS = 2          # after this many looks without the column, measuring stops
 TOGETHER = 1              # seconds: scans that have to wait start together this often
 RENAME_LOOKS = 7          # how often, with that pause, to look whether Nautilus has renamed files
 ECHO_TIME = 3             # Nautilus reacts to a new result for up to this long
@@ -355,6 +347,10 @@ DISK_FS = frozenset(
 LOCAL_FS = DISK_FS | frozenset(
     "ecryptfs fuse.cryfs fuse.encfs fuse.gocryptfs fuse.mergerfs iso9660 overlay "
     "ramfs squashfs tmpfs udf".split())
+
+# These don't let on where on the disk a folder is, so measuring one makes a hard drive jump
+# to and fro for each folder inside. They are left alone there.
+SCATTERED_FS = frozenset("exfat msdos vfat".split())
 
 # On another computer, which may be slow or never answer. Only separate processes
 # touch these, so that Nautilus can't freeze. Anything else, such as /proc, is not
@@ -480,6 +476,12 @@ class Mounts:
     def is_local(self, path):
         return self._find(path)[0] in LOCAL_FS
 
+    def is_too_scattered(self, path):
+        return self._scattered(*self._find(path))
+
+    def _scattered(self, fstype, _identity, device, source):
+        return fstype in SCATTERED_FS and self._disk(device, source)[1]
+
     def is_remote(self, path):
         return self._remote(self._find(path)[0])
 
@@ -507,6 +509,14 @@ class Mounts:
             if fstype == "fuse.gvfsd-fuse":   # one mount for all shares Nautilus opened
                 device += "/" + path[path.find("/gvfs/") + 6:].partition("/")[0]
             return device, False
+        return self._disk(device, source)
+
+    def disk_to_spare(self, path):
+        """The same, but if a spinning disk is mounted inside path, that one."""
+        disks = [self.disk(path), *map(self.disk, self.disks_inside(path))]
+        return next((disk for disk in disks if disk[1]), disks[0])
+
+    def _disk(self, device, source):
         if device not in self._disks:
             self._disks[device] = self._look_up_disk(device, source)
         return self._disks[device]
@@ -524,7 +534,11 @@ class Mounts:
             folder = os.path.dirname(folder)
         try:
             with open(folder + "/queue/rotational", encoding="ascii") as file:
-                return folder, file.read().strip() == "1"
+                spinning = file.read().strip() == "1"
+            if spinning and os.path.basename(folder).startswith("sd"):
+                with open(folder + "/removable", encoding="ascii") as file:
+                    spinning = file.read().strip() != "1"   # a USB stick: they claim to spin
+            return folder, spinning
         except OSError:
             return device, False
 
@@ -532,8 +546,9 @@ class Mounts:
         """Mount points below path whose files its own filesystem doesn't hold."""
         seen = {self._find(path)[1]}
         found = []
-        for point, fstype, identity, *_ in self._inside(path):
-            if fstype in DISK_FS and identity not in seen:
+        for point, fstype, identity, *where in self._inside(path):
+            if (fstype in DISK_FS and identity not in seen
+                    and not self._scattered(fstype, identity, *where)):
                 seen.add(identity)
                 found.append(point)
         return found
@@ -597,6 +612,7 @@ class Entry:
     def __init__(self, path, total=None):
         self.path = path
         self.parent = os.path.dirname(path)
+        self.shown_in = None   # the open folder it was last seen in, if it was expanded there
         self.real = path       # the same, but not through links
         self.identity = None   # its device and inode number, unless it is on a share
         self.total = total     # the last result: (size, partial), or None
@@ -728,6 +744,7 @@ class Job:
     def __init__(self, command, entries, on_result, on_end):
         self.entries = dict(enumerate(entries))   # those without a result yet
         self.stopped = False
+        self.hidden_looks = 0   # looks in a row at which nobody could see its results
         self._on_result = on_result
         self._on_end = on_end
         self._data = b""
@@ -786,12 +803,17 @@ class Scanner:
     directories are those in the folder, the nearest first, and complete says whether
     that is all of them."""
 
-    def __init__(self, mounts, on_result):
+    def __init__(self, mounts, visible, request, on_result):
         self.max_directories = 0
         self._mounts = mounts
+        self._visible = visible   # whether any window may show the size of an entry
+        self._request = request   # measures an entry if it is shown and has rested
+        self._interrupted = {}    # path: entry, not measured because the column was hidden
+        self._return_looks = 0    # still to come, for those
         self._on_result = on_result
         self._disks = {}
         self._starting = False
+        self._looking = False
         self._command = [GLib.find_program_in_path("python3") or "python3", "-I", "-S", "-c",
                          HELPER, os.path.dirname(os.path.abspath(__file__))]
         for name, *options in (
@@ -803,7 +825,7 @@ class Scanner:
 
     def add(self, entry):
         entry.busy = True
-        name, _ = self._mounts.disk(entry.real)
+        name, _ = self._mounts.disk_to_spare(entry.real)
         self._disks.setdefault(name, Disk()).waiting[entry.path] = entry
         if not self._starting:
             self._starting = True
@@ -811,7 +833,7 @@ class Scanner:
 
     def at_work(self, entry):
         """Whether anything is being measured on the disk that holds entry."""
-        disk = self._disks.get(self._mounts.disk(entry.real)[0])
+        disk = self._disks.get(self._mounts.disk_to_spare(entry.real)[0])
         return bool(disk and disk.jobs)
 
     def drop_unused(self):
@@ -823,6 +845,59 @@ class Scanner:
             for job in disk.jobs:
                 if not any(entry.files() for entry in job.entries.values()):
                     job.stop()
+
+    def _look(self):
+        """Nautilus doesn't say when a window is closed or shows other columns, and a disk
+        must not be kept busy for nobody."""
+        self._looking = False
+        for job in [job for disk in self._disks.values() for job in disk.jobs]:
+            if any(map(self._wanted, job.entries.values())):
+                job.hidden_looks = 0
+            else:   # not at once: while Nautilus changes a view there may be none
+                job.hidden_looks += 1
+                if job.hidden_looks >= HIDDEN_LOOKS and not job.stopped:
+                    job.stop()
+            self._looking |= not job.stopped
+        self._go_on()
+        self._looking |= bool(self._interrupted)
+        return self._looking
+
+    def _go_on(self):
+        """Ask for what was interrupted, if the column is back: Nautilus doesn't always tell.
+        This gives up after a while. Then it takes a click."""
+        visible = {}   # that is the same for all in one folder
+        for path, entry in list(self._interrupted.items()):
+            if entry.parent not in visible:
+                visible[entry.parent] = self._visible(entry)
+            if visible[entry.parent]:
+                if self._wanted(entry) and not entry.covered:
+                    self._request(entry)
+                    if not entry.busy and not entry.timer:   # it is only the open folder now
+                        continue
+                del self._interrupted[path]
+        self._return_looks -= 1
+        if self._return_looks <= 0 or not any(map(self._has_files, self._interrupted.values())):
+            self._interrupted.clear()   # the window may be closed
+
+    def _keep_looking(self):
+        if not self._looking:
+            self._looking = True
+            GLib.timeout_add(int(LOOK_TIME * 1000), self._look)
+
+    def _interrupt(self, entry):
+        entry.busy = False
+        if self._has_files(entry) and not self._mounts.is_remote(entry.real):
+            self._interrupted[entry.path] = entry
+            self._return_looks = RETURN_LOOKS
+            self._keep_looking()
+
+    @staticmethod
+    def _has_files(entry):
+        """Also if its folder was renamed: what comes of measuring it brings that to light."""
+        return bool(entry.files() or entry.renamed_files())
+
+    def _wanted(self, entry):
+        return self._has_files(entry) and self._visible(entry)
 
     def _start_all(self):
         self._starting = False
@@ -836,13 +911,21 @@ class Scanner:
         On a spinning disk only the latest job runs and the others are paused: moving
         between two places is slower than doing them in turn. A share gets one job, as
         that may never end: if the server has died, more would only add to the pile."""
-        if not disk.waiting:
+        entries = []
+        for entry in list(disk.waiting.values()):
+            if len(entries) == MAX_BATCH:
+                break
+            if self._wanted(entry):
+                entries.append(entry)
+            else:
+                del disk.waiting[entry.path]
+                self._interrupt(entry)
+        if not entries:
             return
-        entries = list(disk.waiting.values())[:MAX_BATCH]
         while sum(len(os.fsencode(entry.real)) for entry in entries) > MAX_BATCH_BYTES:
             entries = entries[:len(entries) // 2]
         path = entries[0].real
-        _, spinning = self._mounts.disk(path)
+        _, spinning = self._mounts.disk_to_spare(path)
         remote = self._mounts.is_remote(path)
         if remote and disk.jobs or not spinning and len(disk.jobs) >= MAX_JOBS:
             return
@@ -869,8 +952,8 @@ class Scanner:
             skip.update(self._mounts.shares_inside(entry.real))
             include.update(self._mounts.disks_inside(entry.real))
         command = [*self._command,
-                   str(self.max_directories), "1" if remote else str(WORKERS),
-                   str(int(spinning)), str(len(skip)), str(len(include)),
+                   str(self.max_directories), "1" if remote or spinning else str(WORKERS),
+                   str(len(skip)), str(len(include)),
                    *skip, *include, *(entry.real for entry in entries)]
         try:
             job = Job(command, entries, on_result, on_end)
@@ -883,6 +966,7 @@ class Scanner:
         if spinning and disk.jobs:
             disk.jobs[-1].pause()
         disk.jobs.append(job)
+        self._keep_looking()
         if not spinning:
             self._start(disk)
 
@@ -891,10 +975,11 @@ class Scanner:
             if not job.stopped:
                 self._fail(entry)
                 continue
-            entry.busy = False
             entry.next_scan = 0
-            if entry.files():   # opened again meanwhile
+            if self._wanted(entry):   # opened again meanwhile
                 self.add(entry)
+            else:
+                self._interrupt(entry)
 
     def _fail(self, entry):
         """That says nothing about the folder, so keep its size, but not as up to date."""
@@ -909,7 +994,9 @@ class Scanner:
                              if self._mounts.is_remote(entry.real) else
                              (MIN_INTERVAL, MAX_INTERVAL))
         entry.next_scan = time.monotonic() + max(
-            shortest, min(took * COST_FACTOR, longest), took * LEAST_FACTOR)
+            shortest, min(took * COST_FACTOR, longest), took * LEAST_FACTOR,
+            min(took * SPINNING_FACTOR, SPINNING_MAX_INTERVAL)
+            if self._mounts.disk_to_spare(entry.real)[1] else 0)
         entry.total = None if size is None else (size, partial)
         self._on_result(entry, os.fsdecode(directories).split("\0") if directories else [],
                         complete and not partial)
@@ -1002,7 +1089,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         self._saved = SavedSizes()
         self._mounts = Mounts()
         self._mounts.on_change = self._mounts_changed
-        self._scanner = Scanner(self._mounts, self._show_result)
+        self._scanner = Scanner(self._mounts, self._visible, self._request,
+                                self._show_result)
         self._watches = Watches(self._changed)
         self._scanner.max_directories = self._watches.limit // FOLDER_SHARE
         self._visibility = ColumnVisibility(self._mounts, self._refresh_all)
@@ -1054,6 +1142,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 return format_total(info.st_size)
             if S_IFMT(info.st_mode) != S_IFDIR:
                 return NOT_MEASURED   # links and devices take no space of their own
+            if self._mounts.is_too_scattered(real):
+                return NOT_MEASURED
             identity = info.st_dev, info.st_ino
         elif self._mounts.is_remote(real):
             # Go by what Nautilus knows: asking the share could freeze it.
@@ -1097,8 +1187,15 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 other.parent == entry.parent and other is not entry and other.files()
                 for other in self._entries.values()):
             return False
+        return self._visible(entry)
+
+    def _visible(self, entry):
+        """The same, but True if it may only be the open folder or one above it. That is no
+        reason to throw away what has been measured so far."""
+        if self._in_folder(entry):
+            entry.shown_in = self._folder
         return (self._visibility.showing_in(entry.parent)
-                or self._in_folder(entry) and self._visibility.showing_in(self._folder))
+                or bool(entry.shown_in) and self._visibility.showing_in(entry.shown_in))
 
     def _request(self, entry, changed=False):
         if not self._showing(entry):
@@ -1113,6 +1210,10 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             if real != entry.real:   # a link leads elsewhere now
                 self._unwatch(entry)
                 entry.real, entry.identity = real, None
+                if self._mounts.is_too_scattered(real):
+                    for file in entry.files():
+                        file.invalidate_extension_info()   # Nautilus will ask again
+                    return
             entry.changed = entry.confirm = False
             self._scanner.add(entry)
         elif not entry.timer:

@@ -83,6 +83,27 @@ leave)  # go to the empty home folder, by its place in the sidebar, after 3 seco
     sleep 1.5; r2=$(reads); sleep 6
     say "before=$((r1 - r)) after=$(($(reads) - r2))"
     import -window root "$R/screen.png" ;;
+close | hide)  # close the window, or hide the column, while its folders are being measured
+    if [ "$SET" = live ]; then   # one that something keeps writing to, once it was measured
+        mkdir -p "$FOLDER/d/deep"
+        while true; do echo a >> "$FOLDER/d/deep/f"; sleep 0.1; done &
+        writer=$!
+    fi
+    helpers() { pgrep -c -P "$pid" -f "import folder_size"; }
+    start
+    open_folder; sleep 1; [ "$SET" = live ] && sleep 5
+    if [ "$KIND" = close ]; then
+        window=$(xdotool search --onlyvisible --name "^$(basename "$FOLDER")\$" | tail -1)
+        xdotool windowfocus --sync "$window" key ctrl+w
+    else
+        set_ list-view default-visible-columns "['name','size']"
+    fi
+    r=$(reads) running=0
+    sleep 2.2; r1=$(reads)   # it may take 2 s to notice
+    for _ in $(seq 100); do [ "$(helpers)" = 0 ] || running=$((running + 1)); sleep 0.2; done
+    say "first=$((r1 - r)) after=$(($(reads) - r1)) looks_with_helper=$running/100" \
+        "windows=$(xdotool search --onlyvisible --class nautilus | wc -l)"
+    [ -z "${writer:-}" ] || kill "$writer" ;;
 memory)
     start; open_folder
     say "peak=$(python3 /bench/peak.py $pid "$SECONDS_")" ;;

@@ -10,6 +10,9 @@ limits. Its "Development" section says why the code is as it is: read that befor
 - One installed file, one command to install, one to remove, and nothing left behind. No
   packages, no scan at login, and no more than 4,096 saved sizes.
 - Typical use is folders holding many small folders.
+- On a hard drive, sparing the drive comes before everything else, speed included. SSDs must not
+  get slower for it. File systems that can't be measured gently there are dropped.
+- A disk isn't touched while no window shows the column.
 - show-folder-size-nautilus is a friendly rival. The comparison must be one that its author
   would call fair: losses shown, everything repeatable, at most 30 rows, chosen by the rule
   in `benchmark/README.md`. Never tune the code to the benchmark.
@@ -32,4 +35,5 @@ limits. Its "Development" section says why the code is as it is: read that befor
 - When a limit changes, change the README's "Limits" with it, in words for people who don't
   program.
 
-Never tried: a physical hard drive, an NFS server, an `sftp://` share, a FAT disk.
+Never tried: an NFS server, an `sftp://` share, a FAT disk. The owner has an exFAT hard drive on
+USB: 1.3.3 made it thrash, so since 1.3.4 it is left alone.

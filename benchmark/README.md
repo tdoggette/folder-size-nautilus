@@ -81,6 +81,7 @@ folders are cold. Products take turns, and every other round goes in reverse ord
 | `hidden` | `cost` with the column turned off. |
 | `memory` | The most memory, in MB, that Nautilus and all its helper processes had at once (proportional share). |
 | `live` | How long a new file 1 and 12 levels down takes to show, in a folder with 130 directories; processor time while a file is changed 10 times a second for 20 s. |
+| `close`, `hide` | Not in the run. Disk reads after the window is closed or the column hidden while measuring: in the first 2.2 s, and in the 20 s `after`. With the folder `live`, something keeps writing to it. |
 | `sizes` | How many of the sizes shown agree with `du`. |
 
 `shares` checks behaviour rather than speed: a share made by [share.c](share.c) that

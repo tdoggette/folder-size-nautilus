@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 - Updates by itself when something changes, however deep inside, and shows the last
   known size at once after a restart.
 - Works only while the column is visible, at low priority, and stops when you leave the
-  folder.
+  folder, close the window or hide the column.
 - Goes easy on hard drives: it reads in about the order in which things are stored, to
   keep the drive from jumping back and forth.
 - Measures network shares too, whether mounted (NFS, SMB, sshfs) or opened in Nautilus
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 | `1.2 GB` | Total size of the files inside. A file with several hard links counts once. |
 | `≥ 1.2 GB` | Part of the folder can't be read, so the real total may be larger. |
 | `…` | Being measured for the first time. |
-| `—` | Not measured: a link or a system folder such as `/proc`. |
+| `—` | Not measured: a link, a system folder such as `/proc`, or a folder on a hard drive with exFAT or FAT. |
 | `?` | Measuring failed and no earlier size is known, or the folder has gone. |
 
 This is the size of the files' contents, not the disk space they occupy. Other local
@@ -61,7 +61,17 @@ are not.
 - **Slow folders.** The longer a folder takes to measure, the longer it rests before it is
   measured again, even if you click or press F5. If it took a tenth of a second, that is 2
   seconds; if it took 1 second, 20 seconds; if it took 6 to 30 seconds, 2 minutes. Beyond
-  that it is 4 times as long as it took. The last size stays visible meanwhile.
+  that it is 4 times as long as it took. On a hard drive it is always 50 times as long, to
+  spare the drive: 50 seconds for 1 second. The last size stays visible meanwhile.
+- **exFAT and FAT on hard drives.** Common on USB drives. Folders there aren't measured and show
+  `—`: these formats don't tell where on the disk things are, so the drive would have to
+  jump for every folder inside. On SSDs, memory cards and USB sticks they are measured. Some
+  USB cases make an SSD look like a hard drive. Then it is treated like one.
+- **Busy hard drives.** Other programs get the disk first. While one keeps it busy without a
+  pause, such as a backup, new sizes may not show until that is done.
+- **Several windows.** Measuring stops soon after a window is closed or the column is hidden.
+  But if one window is in grid view and another shows a list, the folders in
+  the grid may be measured too.
 - **Network shares.** Changes there don't show by themselves. Click in the folder, press
   F5, or leave it and come back. Folders on a share rest for at least a minute, and slow
   ones for up to an hour or more.
@@ -81,9 +91,10 @@ terminal: errors from the extension are printed there.
 [That project](https://github.com/doggylover314/show-folder-size-nautilus) has the same
 aim and prompted the live updates and saved sizes here. It does much more around the
 column: packages, updates, settings, indexing and KDE. This one is only the column. Below
-is its version 1.2.0 next to version 1.3.1 of this one. Since then only 1.3.2 and
-1.3.3 have come out. They fix sizes of renamed folders in Nautilus 50 and sizes with several
-windows open, so the times were not taken again.
+is its version 1.2.0 next to version 1.3.1 of this one. Since then only 1.3.2 to
+1.3.4 have come out. They fix sizes of renamed folders in Nautilus 50, sizes with several
+windows open, and measuring for closed windows. 1.3.4 also spares hard drives more,
+which can make it slower there. The times were not taken again.
 
 ### Features
 
@@ -211,11 +222,20 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
   is shared out in small pieces between up to 4 processes, as one folder often holds
   most of the files.
 - **One place at a time on hard drives.** Reading a grown folder in 4 places at once took
-  4 times as long on the simulated drive. If the processor turns out to be what is
-  slow, because the files are in memory or stored in order, others join in. A newer
-  request pauses an older one.
+  4 times as long on the simulated drive. A newer request pauses an older one.
 - **Low priority, not idle.** With idle priority for the processor, nothing got measured
-  while other programs kept every core busy. For the disk it is idle priority.
+  while other programs kept every core busy.
+- **Hard drives come before speed.** At idle priority a helper may get nothing at all while a
+  backup is writing. That is on purpose: a normal priority made the drive jump between the two
+  and nearly halved the backup's speed. For the same reason folders on a
+  hard drive are read by one process at a time, and each folder then rests for 50 times as
+  long as that took. A hard drive mounted inside a folder counts too.
+- **Closed windows.** Nautilus doesn't tell when a window is closed. The same look every second
+  ends a helper that nobody is waiting for, so that a USB drive can come to rest.
+- **No exFAT or FAT on hard drives.** Linux makes up the inode numbers there, so they say nothing
+  about the order on the disk. In a test with 2,000 folders on a simulated drive, no order was
+  faster than another, nor were 4 or 8 processes. USB sticks claim to be spinning
+  too, but also to be removable, which USB hard drives normally don't.
 - **Dead shares.** A process waiting for one often can't be killed, so nothing more is
   started on that share until it ends. A share inside a local folder is never touched.
 - **What changed meanwhile.** Watches can only be set once a folder's directories are

@@ -124,6 +124,7 @@ def extension(request, monkeypatch, scans, tmp_path_factory):
     monkeypatch.setattr(fs, "COST_FACTOR", 0)
     monkeypatch.setattr(fs, "ECHO_TIME", 0.3)
     monkeypatch.setattr(fs, "TOGETHER", 0.05)
+    monkeypatch.setattr(fs, "LOOK_TIME", 0.05, raising=False)
     monkeypatch.setattr(fs, "WATCH_PAUSE", 20)
     monkeypatch.setattr(fs, "CLOCK_LAG", 0)
     extension = fs.FolderSizeNautilusExtension()
@@ -185,8 +186,8 @@ def test_folder_total_includes_everything_inside(extension, tmp_path):
 def measure(monkeypatch):
     monkeypatch.setattr(fs.Walk, "limit", 100)
 
-    def run(*roots, workers=1, spinning=False):
-        results = fs.measure(list(map(str, roots)), workers, spinning)
+    def run(*roots, workers=1):
+        results = fs.measure(list(map(str, roots)), workers)
         return {index: result and (*result[:2], result[3], os.fsdecode(result[4]).split("\0"))
                 for index, result in filter(None, results)}
 
@@ -195,13 +196,11 @@ def measure(monkeypatch):
 
 @pytest.mark.filterwarnings("ignore:.*multi-threaded")   # the real helper has no threads
 @pytest.mark.parametrize("workers", [1, 4])
-@pytest.mark.parametrize("busy", [0, 2])   # spinning disk: always work together, or never
 @pytest.mark.parametrize("share", [1, 10, 1000])
-def test_folders_measure_the_same_as_du(tmp_path, monkeypatch, measure, workers, busy, share):
+def test_folders_measure_the_same_as_du(tmp_path, monkeypatch, measure, workers, share):
     monkeypatch.setattr(fs, "FIRST_LOOK", 1)
     monkeypatch.setattr(fs, "SECOND_LOOK", 5)
     monkeypatch.setattr(fs, "SHARE", share)
-    monkeypatch.setattr(fs, "BUSY", busy)
     roots = [tmp_path / name for name in "small gone large larger".split()]
     small, _, large, larger = roots
     make(small / "a", 1234)
@@ -214,7 +213,7 @@ def test_folders_measure_the_same_as_du(tmp_path, monkeypatch, measure, workers,
             make(root / str(i) / "in/deeper/file", 1000 + i)
         for i in range(30):   # in parts that go to different processes
             os.link(root / str(i) / "in/deeper/file", root / str((i + 1) % 30) / "again")
-    results = measure(*roots, workers=workers, spinning=True)
+    results = measure(*roots, workers=workers)
     assert results.pop(1) is None
     for index, (size, partial, complete, directories) in results.items():
         out = subprocess.check_output(["du", "-s", "--apparent-size", "-B1", roots[index]])
@@ -231,7 +230,7 @@ def test_small_folders_are_finished_first(tmp_path):
     make(tmp_path / "large/0/in/x", 1)
     make(tmp_path / "small/a", 1)
     results = [result and result[0] for result in
-               fs.measure([str(tmp_path / "large"), str(tmp_path / "small")], 1, True)
+               fs.measure([str(tmp_path / "large"), str(tmp_path / "small")], 1)
                if result is not False]
     assert results[:2] == [1, None]   # None is where what was found is reported
     assert results[-1] == 0
@@ -281,9 +280,9 @@ def test_stopping_the_helper_stops_its_workers(tmp_path):
     for i in range(40):
         for j in range(100):
             (tmp_path / "d" / str(i) / (f"{j}" * 60)).mkdir(parents=True)
-    scanner = fs.Scanner(fs.Mounts(), None)
+    scanner = fs.Scanner(fs.Mounts(), lambda _entry: True, None, None)
     for delay in range(12):
-        with subprocess.Popen([*scanner._command, "9999", "4", "0", "0", "0",
+        with subprocess.Popen([*scanner._command, "9999", "4", "0", "0",
                                *[str(tmp_path / "d")] * 9], stdout=subprocess.PIPE) as helper:
             time.sleep(delay / 100)
             helper.kill()
@@ -1236,6 +1235,216 @@ def test_leaving_a_folder_stops_its_scans(extension, tmp_path, endless):
     assert len(endless) == 1 and state(endless[0]) is None
 
 
+@pytest.fixture
+def held_up(monkeypatch, tmp_path_factory):
+    """The helper starts measuring only once the value, a file, is there."""
+    gate = tmp_path_factory.mktemp("gate") / "open"
+    start = fs.Job.__init__
+
+    def spy(self, command, *args):
+        wait = ["sh", "-c", f'while [ ! -e "{gate}" ]; do sleep 0.02; done; exec "$@"', "sh"]
+        start(self, [*wait, *command], *args)
+
+    monkeypatch.setattr(fs.Job, "__init__", spy)
+    return gate
+
+
+@pytest.mark.parametrize("what", ["d", "parent", "back"])
+def test_renamed_while_being_measured_for_long(extension, tmp_path, held_up, what):
+    make(tmp_path / "parent/d/a", 1000)
+    file = show(extension, tmp_path / "parent/d")
+    extension.get_background_items(FakeFile(tmp_path / "parent"))
+    run_for(0.2)
+    new = tmp_path / ("other/d" if what == "parent" else "parent/e")
+    if what == "parent":
+        new.parent.parent.joinpath("parent").rename(new.parent)
+    else:
+        (tmp_path / "parent/d").rename(new)
+    file.path = str(new)
+    run_for(0.3)
+    if what == "back":
+        new.rename(tmp_path / "parent/d")
+        file.path = str(tmp_path / "parent/d")
+        run_for(0.3)
+    held_up.touch()
+    assert run_until(lambda: file.shown == "1.0 kB")
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_hidden_for_a_while_without_being_told(extension, tmp_path, held_up, running):
+    """Such as when the columns of only this folder were changed."""
+    make(tmp_path / "in/d/a", 1000)
+    file = show(extension, tmp_path / "in/d")
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    if running:
+        run_for(0.2)
+    FakeVisibility.showing = False
+    run_for(0.4)
+    held_up.touch()
+    run_for(0.2)
+    assert file.shown == fs.PENDING and idle(extension)
+    FakeVisibility.showing = True
+    assert run_until(lambda: file.shown == "1.0 kB")
+    assert run_until(lambda: not extension._scanner._looking)   # nothing is left to look for
+
+
+def test_renamed_while_the_column_was_hidden(extension, tmp_path, held_up):
+    make(tmp_path / "in/d/a", 1000)
+    file = show(extension, tmp_path / "in/d")
+    extension.get_background_items(FakeFile(tmp_path / "in"))
+    run_for(0.2)
+    (tmp_path / "in/d").rename(tmp_path / "in/e")
+    file.path = str(tmp_path / "in/e")
+    FakeVisibility.showing = False
+    run_for(0.4)
+    held_up.touch()
+    FakeVisibility.showing = True
+    assert run_until(lambda: file.shown == "1.0 kB")
+
+
+def test_expanded_folders_are_measured_while_another_window_is_used(extension, tmp_path,
+                                                                    monkeypatch, endless):
+    """The column is on for the open folder only, not for those expanded inside it."""
+    monkeypatch.setattr(FakeVisibility, "showing_in",
+                        lambda _self, folder: folder == str(tmp_path / "a"))
+    (tmp_path / "a/b/c").mkdir(parents=True)
+    extension.get_background_items(FakeFile(tmp_path / "a"))
+    file = show(extension, tmp_path / "a/b/c")
+    assert run_until(lambda: endless and state(endless[0]) == "S")
+    extension.get_background_items(FakeFile(tmp_path / "elsewhere"))
+    run_for(0.4)
+    assert state(endless[0]) == "S" and file.shown == fs.PENDING
+
+
+def test_looking_ends_when_the_column_stays_hidden(extension, tmp_path, monkeypatch, endless):
+    """So that a disk that nobody looks at isn't asked anything."""
+    monkeypatch.setattr(fs, "RETURN_LOOKS", 5)
+    file = show(extension, tmp_path)
+    assert run_until(lambda: endless)
+    FakeVisibility.showing = False
+    assert run_until(lambda: idle(extension) and not extension._scanner._looking)
+    assert file.shown == fs.PENDING
+
+
+def test_looking_ends_when_a_window_without_the_column_is_closed(extension, tmp_path, endless):
+    file = show(extension, tmp_path)
+    extension.get_background_items(FakeFile(tmp_path.parent))
+    assert run_until(lambda: endless)
+    FakeVisibility.showing = False
+    assert run_until(lambda: idle(extension) and extension._scanner._interrupted)
+    del file
+    assert run_until(lambda: not extension._scanner._looking)
+
+
+@pytest.mark.parametrize("how", ["closed", "hidden"])
+def test_measuring_stops_when_nobody_can_see_it(extension, tmp_path, monkeypatch, endless, how):
+    """Nautilus doesn't tell of either, and a USB disk should come to rest."""
+    monkeypatch.setattr(fs, "LOOK_TIME", 0.05, raising=False)
+    for name in "ab":   # one window shows both, and another the one beside them
+        make(tmp_path / name / "x", 1000)
+    files = [show(extension, tmp_path / name) for name in "ab"]
+    extension.get_background_items(FakeFile(tmp_path))
+    assert run_until(lambda: endless and state(endless[0]) == "S")
+    run_for(0.3)
+    assert state(endless[0]) == "S"
+    if how == "closed":
+        files.clear()
+    else:
+        FakeVisibility.showing = False
+    assert run_until(lambda: idle(extension), 2)
+    assert [state(job) for job in endless] == [None] * len(endless)
+    count = len(endless)
+    run_for(0.3)
+    assert len(endless) == count   # and it isn't started again
+    assert not extension._watches
+    if how == "hidden":
+        FakeVisibility.showing = True
+        extension._visibility.on_change()
+        assert run_until(lambda: len(endless) > count)
+
+
+def test_going_inside_does_not_stop_measuring(extension, tmp_path, monkeypatch, endless):
+    """Another window may still show the folder, and nothing would start it again."""
+    monkeypatch.setattr(fs, "LOOK_TIME", 0.05)
+    (tmp_path / "d").mkdir()
+    file = show(extension, tmp_path / "d")
+    extension.get_background_items(FakeFile(tmp_path))
+    assert run_until(lambda: endless and state(endless[0]) == "S")
+    extension.get_background_items(FakeFile(tmp_path / "d"))
+    run_for(0.4)
+    assert state(endless[0]) == "S" and file.shown == fs.PENDING
+
+
+def test_a_change_of_view_does_not_stop_measuring(extension, tmp_path, monkeypatch, endless):
+    monkeypatch.setattr(fs, "LOOK_TIME", 0.1)
+    file = show(extension, tmp_path)
+    extension.get_background_items(FakeFile(tmp_path.parent))
+    assert run_until(lambda: endless and state(endless[0]) == "S")
+    FakeVisibility.showing = False
+    assert run_until(lambda: endless[0].hidden_looks)
+    FakeVisibility.showing = True
+    run_for(0.4)
+    assert state(endless[0]) == "S" and file.shown == fs.PENDING
+
+
+def test_spinning_disks_are_spared(tmp_path, monkeypatch, tmp_path_factory):
+    """One process there, and a rest of 50 times what measuring took."""
+    monkeypatch.setattr(GLib, "get_user_cache_dir", lambda: str(tmp_path_factory.mktemp("c")))
+    monkeypatch.setattr(fs, "ColumnVisibility", FakeVisibility)
+    monkeypatch.setattr(fs, "WORKERS", 4)
+    monkeypatch.setattr(fs.Mounts, "disk", lambda _self, path: (path, "/spinning/" in path))
+    commands = []
+    start = fs.Job.__init__
+
+    def spy(self, command, *args):
+        commands.append(command)
+        start(self, command, *args)
+
+    monkeypatch.setattr(fs.Job, "__init__", spy)
+    extension = fs.FolderSizeNautilusExtension()
+    for name, workers, factor in (("fast", "4", 20), ("spinning", "1", 50)):
+        (tmp_path / name / "d").mkdir(parents=True)
+        file = show(extension, tmp_path / name / "d")
+        assert run_until(done(file))
+        after = commands[-1].index(str(extension._scanner.max_directories))
+        assert commands[-1][after + 1] == workers
+        entry = extension._entries[file.path]
+        for seconds in (1, 200):
+            extension._scanner._finish(entry, 1, False, seconds * 1000)
+            expected = max(seconds * 4, min(seconds * factor, 120)) if factor == 20 \
+                else seconds * factor
+            assert abs(entry.next_scan - time.monotonic() - expected) < 1
+
+
+def test_a_disk_that_would_have_to_jump_is_left_alone(extension, tmp_path, monkeypatch, scans):
+    make(tmp_path / "d/a", 1000)
+    monkeypatch.setattr(fs.Mounts, "is_too_scattered", lambda *_args: True)
+    file, inside = show(extension, tmp_path / "d"), show(extension, tmp_path / "d/a")
+    extension.get_background_items(FakeFile(tmp_path))
+    run_for(0.3)
+    assert (file.shown, inside.shown) == (fs.NOT_MEASURED, "1.0 kB")
+    assert not scans and not extension._watches
+
+
+def test_a_link_that_leads_to_such_a_disk_later(extension, tmp_path, monkeypatch, scans):
+    for name in "ab":
+        make(tmp_path / name / "d/x", 1000)
+    (tmp_path / "link").symlink_to("a")
+    file = show(extension, tmp_path / "link/d")
+    file.extension = extension
+    assert run_until(lambda: file.shown == "1.0 kB" and idle(extension))
+    run_for(0.3)
+    count = len(scans)
+    monkeypatch.setattr(fs.Mounts, "is_too_scattered",
+                        lambda _self, path: path == str(tmp_path / "b/d"))
+    (tmp_path / "link").unlink()
+    (tmp_path / "link").symlink_to("b")
+    extension._mounts._real_at = float("-inf")
+    extension._request(extension._entries[file.path])
+    assert run_until(lambda: file.shown == fs.NOT_MEASURED)
+    assert len(scans) == count
+
+
 def test_measuring_ends_with_nautilus(tmp_path):
     make(tmp_path / "d/a", 1)
     command = "import os, sys; sys.path.insert(0, sys.argv.pop(1)); import folder_size as fs; " \
@@ -1258,7 +1467,7 @@ def test_unreadable_contents_are_flagged(extension, tmp_path):
 
 
 def test_the_helper_leaves_room_for_other_programs(tmp_path):
-    scanner = fs.Scanner(fs.Mounts(), None)
+    scanner = fs.Scanner(fs.Mounts(), lambda _entry: True, None, None)
     prefix = scanner._command[:scanner._command.index("-I") - 1]
     asked = subprocess.check_output([*prefix, "ionice"], text=True)
     assert asked.strip() == "idle"
@@ -1266,7 +1475,7 @@ def test_the_helper_leaves_room_for_other_programs(tmp_path):
     command = "import os, sys; sys.path.insert(0, sys.argv.pop(1)); import folder_size as fs; " \
         "fs.main(*sys.argv[1:]); print(os.nice(0), file=sys.stderr)"
     ended = subprocess.run([sys.executable, "-", os.path.dirname(fs.__file__), "9", "1", "0",
-                            "0", "0", str(tmp_path)], input=command.encode(),
+                            "0", str(tmp_path)], input=command.encode(),
                            capture_output=True, check=True)
     assert int(ended.stderr.split()[-1]) == os.nice(0) + fs.NICENESS
 

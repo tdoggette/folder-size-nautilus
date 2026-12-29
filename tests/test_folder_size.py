@@ -95,7 +95,41 @@ def test_each_share_opened_in_nautilus_is_separate(mounts):
     assert names == {(f"0:70/smb-share:server=a,share={name}", False) for name in "bc"}
 
 
-def test_disks_inside(mounts):
+def test_exfat_is_left_alone_only_on_a_spinning_disk(mounts, tmp_path):
+    assert mounts.is_too_scattered("/home/me/My Disk/x")
+    assert not mounts.is_too_scattered("/etc") and not mounts.is_too_scattered("/home/me")
+    assert mounts.disks_inside("/home/me") == []
+    (tmp_path / "devices/disk3/queue/rotational").write_text("0\n")
+    mounts._load()
+    assert not mounts.is_too_scattered("/home/me/My Disk/x")
+
+
+def test_a_spinning_disk_mounted_inside_is_spared_too(mounts):
+    mounts._source.close()
+    source = mounts._source.name
+    with open(source, "wb") as file:
+        file.write(MOUNTINFO.replace(b"exfat", b"ext4"))
+    mounts._source = open(source, "rb")
+    mounts._load()
+    assert mounts.disk("/home/me")[1] is False
+    for path in ("/", "/home", "/home/me", "/home/me/My Disk", "/home/me/My Disk/x"):
+        name, spinning = mounts.disk_to_spare(path)
+        assert name.endswith("/disk3") and spinning   # so all of these take turns
+    assert mounts.disk_to_spare("/etc") == mounts.disk("/etc")
+
+
+@pytest.mark.parametrize("removable", [0, 1])
+def test_usb_sticks_do_not_spin(mounts, tmp_path, removable):
+    (tmp_path / "devices/disk3").rename(tmp_path / "devices/sdb")
+    (tmp_path / "block/8:3").unlink()
+    (tmp_path / "block/8:3").symlink_to(tmp_path / "devices/sdb/part")
+    (tmp_path / "devices/sdb/removable").write_text(f"{removable}\n")
+    assert mounts.disk("/home/me/My Disk")[1] == (not removable)
+    assert mounts.is_too_scattered("/home/me/My Disk") == (not removable)
+
+
+def test_disks_inside(mounts, tmp_path):
+    (tmp_path / "devices/disk3/queue/rotational").write_text("0\n")   # as it has exFAT
     # The second mount of sdb1 and the bind mount hold files already counted.
     assert mounts.disks_inside("/home/me") == ["/home/me/My Disk"]
     assert mounts.disks_inside("/home/me/My Disk") == []
@@ -106,7 +140,8 @@ def test_btrfs_subvolumes_count_once_each(mounts):
     assert mounts.disks_inside("/data") == ["/data/photos"]
 
 
-def test_root_includes_other_disks_once(mounts):
+def test_root_includes_other_disks_once(mounts, tmp_path):
+    (tmp_path / "devices/disk3/queue/rotational").write_text("0\n")
     assert mounts.disks_inside("/") == ["/home", "/home/me/My Disk", "/data", "/data/photos"]
 
 
