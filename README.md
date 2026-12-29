@@ -64,10 +64,12 @@ are not.
   measured again, even if you click or press F5. If it took a tenth of a second, that is 2
   seconds; if it took 1 second, 20 seconds; if it took 6 to 30 seconds, 2 minutes. Beyond
   that it is 4 times as long as it took. On a hard drive it is always 50 times as long, to
-  spare the drive: 50 seconds for 1 second. That goes on while Nautilus is closed, until the
+  spare the drive: 50 seconds for 1 second, and a week at most. That goes on while Nautilus is closed, until the
   drive is unplugged or the computer restarts. The last size stays visible meanwhile, and
-  nothing marks it as old. Folders that contain `~/.cache` are read
-  again each time Nautilus was closed.
+  nothing marks it as old. Computers
+  that have a hard drive and ZFS treat ZFS like a hard drive, as it doesn't tell which one it uses.
+- **Its own folder.** Where this keeps the sizes, in `~/.cache`, changes show after a click.
+- **Renamed folders.** A renamed folder is measured again, so a large one can show `…` for a while.
 - **exFAT and FAT on hard drives.** Common on USB drives. Folders there aren't measured and show
   what they do in the Size column: these formats don't tell where on the disk things are, so the drive would have to
   jump for every folder inside. On SSDs, memory cards and USB sticks they are measured. Some
@@ -85,7 +87,8 @@ are not.
   folder sizes would be work for a server that others need too. The same goes for folders that
   can have a server behind them without saying so: those made by mergerfs, overlay, or programs for
   encrypted folders, even if that is your whole home folder. A disk image that a server provides as if it were a disk, as with iSCSI,
-  can't be told from a real one. If your home folder is on a server, so are the extension's own two small
+  can't be told from a real one. If the number of items in a folder there changes, it may take F5 to
+  show in this column. If your home folder is on a server, so are the extension's own two small
   files.
 - **Hard links.** If a file also has a name outside the folder and is changed through that
   one, the new size shows when you click in the folder.
@@ -223,7 +226,8 @@ read before.
 `make check` needs `make`, `pytest`, `shellcheck` and the bindings. The tests use real
 folders and processes with a stand-in for Nautilus, and run on Debian 13, Ubuntu 24.04
 and Ubuntu 26.04. Nautilus 46, 48 and 50 were checked by hand, with a Samba share and a
-simulated hard drive. No physical hard drive or NFS server has been tried.
+simulated hard drive. No NFS server has been tried, and no physical hard drive
+but one with exFAT, which is left alone since 1.3.4.
 
 - **Sorting.** Nautilus sorts extension columns by comparing their text byte by byte.
   Each size starts with a fixed-width number written in invisible characters.

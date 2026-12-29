@@ -136,6 +136,10 @@ session() {   # session PRODUCT DISK SET KIND SECONDS FOLDER COUNT
         COLUMN="$COLUMN" ATTRIBUTE="$ATTRIBUTE" DISK="$2" DEVICE="$(basename "$device")" \
         SET="$3" KIND="$4" SECONDS_="$5" FOLDER="$6" COUNT="$7" NUMBER=$number PROBE_EVERY="${PROBE_EVERY:-}" \
         timeout 110 bash /bench/session.sh 2>&1 | grep "^$1 $2 "
+    # One that is stuck doesn't end when asked to, and would disturb all that comes after it.
+    pkill -9 -f "^nautilus /tmp/run$number/" && echo "$1 $2 $3 $4 error: Nautilus had to be killed"
+    pkill -9 -f "^Xvfb :$number "
+    true
 }
 
 go() {   # go PRODUCT DISK SET KIND SECONDS

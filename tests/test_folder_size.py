@@ -45,6 +45,10 @@ def test_text_sorts_by_size():
     assert by_text == sorted(sizes)
 
 
+def test_more_than_fits_sorts_last():
+    assert fs.format_total(2 ** 65).encode() >= fs.format_total(2 ** 64 - 1).encode()
+
+
 def test_placeholders_sort_before_every_size():
     for text in (fs.PENDING, fs.UNKNOWN, fs.NOT_MEASURED, ""):
         assert text.encode() < fs.format_total(0).encode()
@@ -139,10 +143,63 @@ def test_a_disk_that_is_plugged_in_again_is_told_apart(mounts, tmp_path):
     assert mounts.plugged_in("/home/me/My Disk/x") is None   # an older Linux
     number.write_text("7\n")
     before = mounts.plugged_in("/home/me/My Disk/x")
-    assert before.endswith(" 7") and len(before) > 30   # with which start of the computer
+    assert before.endswith(" 7") and mounts.plugged_in("/home/me") is None   # nor for one inside
+    (tmp_path / "devices/disk1/diskseq").write_text("1\n")
+    assert mounts.plugged_in("/etc").endswith(" 1") and len(before) > 30   # with which start of the computer
     number.write_text("8\n")
     assert mounts.plugged_in("/home/me/My Disk/x") != before
     assert mounts.plugged_in("/home/me/nas/x") is None
+
+
+def test_the_drive_below_lvm_or_encryption_counts(mounts, tmp_path):
+    disk = tmp_path / "devices/dm-0"
+    (disk / "queue").mkdir(parents=True)
+    (disk / "queue/rotational").write_text("0\n")
+    (disk / "slaves").mkdir()
+    (disk / "slaves/part").symlink_to(tmp_path / "devices/disk3/part")
+    (tmp_path / "block/8:1").unlink()
+    (tmp_path / "block/8:1").symlink_to(disk)
+    assert mounts.disk("/etc") == mounts.disk("/home/me/My Disk") == (
+        str(tmp_path / "devices/disk3"), True)
+
+
+def test_btrfs_on_several_drives_spares_the_spinning_one(mounts, tmp_path):
+    devices = tmp_path / "btrfs/some-id/devices"
+    devices.mkdir(parents=True)
+    for name, part in (("disk1", "part"), ("disk3", "part")):
+        (devices / name).symlink_to(tmp_path / "devices" / name / part)
+    (tmp_path / "devices/disk1/disk1").symlink_to("part")
+    (tmp_path / "block/8:1").unlink()
+    (tmp_path / "devices/disk1/part").rename(tmp_path / "devices/disk1/sda1")
+    (devices / "disk1").rename(devices / "sda1")
+    (devices / "sda1").unlink()
+    (devices / "sda1").symlink_to(tmp_path / "devices/disk1/sda1")
+    (tmp_path / "block/8:1").symlink_to(tmp_path / "devices/disk1/sda1")
+    mounts._sys_btrfs = str(tmp_path / "btrfs")
+    assert mounts.disk("/etc") == (str(tmp_path / "devices/disk3"), True)
+
+
+@pytest.mark.parametrize("spins", [True, False])
+def test_all_is_spared_if_nobody_knows_the_drive(tmp_path, spins):
+    """As with ZFS. But files in memory aren't on any."""
+    for number, (name, value) in enumerate((("nvme0n1", 0), ("sda", int(spins)), ("sr0", 1))):
+        disk = tmp_path / "devices" / name
+        (disk / "queue").mkdir(parents=True)
+        (disk / "device").mkdir()
+        (disk / "removable").write_text("0\n")
+        (disk / "queue/rotational").write_text(f"{value}\n")
+        (tmp_path / "block").mkdir(exist_ok=True)
+        (tmp_path / "block" / f"8:{number}").symlink_to(disk)
+    (tmp_path / "mounts").write_text("1 0 0:30 / / rw - zfs pool/root rw\n"
+                                     "2 1 0:31 / /tmp rw - tmpfs tmpfs rw\n")
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    assert mounts.disk("/x")[1] == spins and not mounts.disk("/tmp/x")[1]
+
+
+def test_mounts_inside_do_not_depend_on_a_slash_at_the_end(mounts):
+    for path in ("/", "/home", "/home/me"):
+        assert mounts.around(path)[1] == mounts.around(path + "/")[1] != []
+    assert mounts.around("/home/me/nas") == (mounts._table["/home/me/nas"], [])
 
 
 def test_disks_inside(mounts, tmp_path):
@@ -178,7 +235,9 @@ def test_results_survive_the_trip_from_the_helper():
     assert fs.unpack(b"") == ([], b"")
 
 
-@pytest.mark.parametrize("content", ["", "[]", "{", '{"/a": 1}', '{"/a": ["x", 1]}', "null"])
+@pytest.mark.parametrize("content", [
+    "", "[]", "{", '{"/a": 1}', '{"/a": ["x", 1]}', '{"/a": [Infinity, false]}',
+    '{"/a": [-1, false]}', '{"/a": [1e30, false]}', "null"])
 def test_damaged_saved_sizes_are_ignored(tmp_path, content):
     (tmp_path / "sizes.json").write_text(content)
     assert fs.SavedSizes(tmp_path / "sizes.json").get("/a") is None

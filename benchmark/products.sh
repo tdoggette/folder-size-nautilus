@@ -1,5 +1,6 @@
 # The Nautilus extensions that show folder sizes, as far as we know. To add one, add a case
-# here and its name to PRODUCTS. "bench.sh fetch" gets the versions named here.
+# here and its name to PRODUCTS. "bench.sh fetch" gets the versions named here: what one gets by
+# following the instructions of each project, on 29 December 2026.
 # shellcheck shell=bash disable=SC2034
 
 # nautilus-extensions-pack needs Nautilus 49 or later, and foldersize one before that.
@@ -28,11 +29,11 @@ product() {
         COLUMN=NautilusPython::total_size ATTRIBUTE=total_size
         MARKER=.config/show-folder-size-nautilus-column-added ;;
     nautilus-foldersize)
-        REPO=kodejeet/nautilus-foldersize COMMIT=e957ff5   # 0.2.1
+        REPO=kodejeet/nautilus-foldersize COMMIT=e957ff5   # after 0.2.1, of 12 December 2026
         FILES=$dir/extensions/foldersize.py MEANS=disk
         COLUMN=NautilusPython::folder_size_column ATTRIBUTE=folder_size ;;
     foldersize)
-        REPO=nautilus-extensions/foldersize COMMIT=83345a0   # 0.3.3
+        REPO=nautilus-extensions/foldersize COMMIT=83345a0   # 0.4.0
         FILES="$dir/foldersize.py $dir/foldersize_shared $dir/locale" MEANS=du
         COLUMN=FolderSize::size ATTRIBUTE=folder_size ;;
     nautilus-folder-size)

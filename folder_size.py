@@ -293,6 +293,7 @@ if __name__ == "__main__" or sys.argv[:1] == ["-c"]:
     sys.exit()
 
 import ctypes  # noqa: E402
+import glob  # noqa: E402
 import json  # noqa: E402
 import math  # noqa: E402
 import re  # noqa: E402
@@ -364,6 +365,7 @@ def sort_key(size):
 
 
 def format_total(size, partial=False):
+    size = min(size, 2 ** 64 - 1)   # files with holes can add up to more
     return sort_key(size) + ("≥ " if partial else "") + GLib.format_size(size)
 
 
@@ -372,11 +374,13 @@ class Mounts:
 
     TTL = 1
 
-    def __init__(self, source="/proc/self/mountinfo", sys_block="/sys/dev/block"):
+    def __init__(self, source="/proc/self/mountinfo", sys_block="/sys/dev/block",
+                 sys_btrfs="/sys/fs/btrfs"):
         self.on_change = None
         self._real_at = 0
         self._source = open(source, "rb")
         self._sys = sys_block
+        self._sys_btrfs = sys_btrfs
         self._load()
         # This is how the kernel says that something was mounted or unmounted.
         GLib.unix_fd_add_full(GLib.PRIORITY_HIGH, self._source.fileno(),
@@ -397,12 +401,12 @@ class Mounts:
         self._disks = {}
         self._found = {}    # directory: its row in the table
         self._real = {}     # directory: where it really is
-        self._inside = {}   # directory: the mounts somewhere inside it, with their rows
+        self._inside = {}   # directory, "" for "/": the mounts somewhere inside it, with their rows
         for point, row in self._table.items():
-            folder = point
-            while folder != "/":
-                folder = os.path.dirname(folder)
-                self._inside.setdefault(folder, []).append((point, *row))
+            mount, folder = (point, *row), point.rstrip("/")
+            while folder:
+                folder = folder.rpartition("/")[0]
+                self._inside.setdefault(folder, []).append(mount)
 
     @staticmethod
     def _parse(data):
@@ -474,41 +478,54 @@ class Mounts:
         row = self._find(path)
         return row[0] in LOCAL_FS and not self._scattered(*row)
 
-    def _scattered(self, fstype, _identity, device, source):
-        return fstype in SCATTERED_FS and self._disk(device, source)[1]
+    def _scattered(self, fstype, *where):
+        return fstype in SCATTERED_FS and self._disk(fstype, *where)[1]
+
+    def is_mounted(self, path):
+        return path in self._table
+
+    def _mounts_inside(self, path):
+        return self._inside.get(path.rstrip("/"), [])
 
     def around(self, path):
         """Everything about mounts that matters for path."""
-        return self._find(path), self._inside.get(path, [])
+        return self._find(path), self._mounts_inside(path)
 
     def others_inside(self, path):
         """What is mounted there without being a disk. It isn't even asked what it is: that could be
         work for a server, and if that has died, it never answers."""
-        return [point for point, fstype, *_ in self._inside.get(path, ())
+        return [point for point, fstype, *_ in self._mounts_inside(path)
                 if fstype not in DISK_FS]
 
     def disk(self, path):
         """(name, spinning) of the disk that holds path."""
-        return self._disk(*self._find(path)[2:])
+        return self._disk(*self._find(path))
+
+    def _all_disks(self, path):
+        return [self.disk(path), *map(self.disk, self.disks_inside(path))]
 
     def disk_to_spare(self, path):
         """The same, but if a spinning disk is mounted inside path, that one."""
-        disks = [self.disk(path), *map(self.disk, self.disks_inside(path))]
+        disks = self._all_disks(path)
         return next((disk for disk in disks if disk[1]), disks[0])
 
     def plugged_in(self, path):
-        """Names the time that disk_to_spare(path) was plugged in, or None. Linux numbers disks
-        as they come, and starts again with the computer."""
+        """Names the time that the disks of path, and those inside, were plugged in, or None. Linux
+        numbers disks as they come, and starts again with the computer."""
         try:
-            with open(self.disk_to_spare(path)[0] + "/diskseq", encoding="ascii") as disk, \
-                    open("/proc/sys/kernel/random/boot_id", encoding="ascii") as boot:
-                return f"{boot.read().strip()} {int(disk.read())}"
+            with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as file:
+                names = [file.read().strip()]
+            for name, _ in self._all_disks(path):
+                with open(name + "/diskseq", encoding="ascii") as file:
+                    names.append(str(int(file.read())))
         except (OSError, ValueError):
             return None
+        return " ".join(names)
 
-    def _disk(self, device, source):
+    def _disk(self, fstype, _identity, device, source):
         if device not in self._disks:
-            self._disks[device] = self._look_up_disk(device, source)
+            self._disks[device] = self._look_up_disk(device, source) or (
+                device, fstype in DISK_FS and self._any_spins())
         return self._disks[device]
 
     def _look_up_disk(self, device, source):
@@ -518,10 +535,30 @@ class Mounts:
             try:
                 number = os.stat(source).st_rdev
             except OSError:
-                return device, False
+                return None
             folder = os.path.realpath(f"{self._sys}/{os.major(number)}:{os.minor(number)}")
+        drives = [self._drive(folder)]
+        for other in glob.glob(f"{self._sys_btrfs}/*/devices/{os.path.basename(folder)}"):
+            drives += map(self._drive, map(os.path.realpath, glob.glob(os.path.dirname(other) + "/*")))
+        return self._to_spare(drives)
+
+    @staticmethod
+    def _to_spare(drives):
+        """A spinning one of these, if there is one."""
+        return max(filter(None, drives), key=lambda drive: drive[1], default=None)
+
+    def _drive(self, folder):
+        """The same for a folder in /sys: the drive itself, also if there is LVM, encryption or
+        RAID in between. None if that isn't known."""
         if os.path.exists(folder + "/partition"):
             folder = os.path.dirname(folder)
+        try:
+            below = [self._drive(os.path.realpath(f"{folder}/slaves/{name}"))
+                     for name in sorted(os.listdir(folder + "/slaves"))]
+        except OSError:
+            below = []
+        if any(below):
+            return self._to_spare(below)
         try:
             with open(folder + "/queue/rotational", encoding="ascii") as file:
                 spinning = file.read().strip() == "1"
@@ -530,13 +567,22 @@ class Mounts:
                     spinning = file.read().strip() != "1"   # a USB stick: they claim to spin
             return folder, spinning
         except OSError:
-            return device, False
+            return None
+
+    def _any_spins(self):
+        """ZFS, for one, doesn't tell which drives it uses. Then all are spared if one spins."""
+        try:
+            drives = [os.path.realpath(f"{self._sys}/{name}") for name in os.listdir(self._sys)]
+        except OSError:
+            return False
+        return any(os.path.exists(drive + "/device") and "/sr" not in drive   # not for DVDs
+                   and (self._drive(drive) or (0, False))[1] for drive in drives)
 
     def disks_inside(self, path):
         """Mount points below path whose files its own filesystem doesn't hold."""
         seen = {self._find(path)[1]}
         found = []
-        for point, fstype, identity, *where in self._inside.get(path, ()):
+        for point, fstype, identity, *where in self._mounts_inside(path):
             if (fstype in DISK_FS and identity not in seen
                     and not self._scattered(fstype, identity, *where)):
                 seen.add(identity)
@@ -553,7 +599,9 @@ class SavedSizes:
     def __init__(self, path=None):
         self._path = path or os.path.join(
             GLib.get_user_cache_dir(), "folder-size-nautilus", "sizes.json")
-        self._real_path = os.path.realpath(self._path)
+        # How the path of its folder ends, also if a link leads there
+        self.folder = tuple("/" + "/".join(path.split("/")[-3:-1])
+                            for path in (str(self._path), os.path.realpath(self._path)))
         self._sizes = self._load()
         self._timer = 0
         self._soon = False   # whether that is before Nautilus can have ended
@@ -563,8 +611,9 @@ class SavedSizes:
         try:
             with open(self._path, encoding="utf-8") as file:
                 return {path: (int(size), bool(partial), *rest)
-                        for path, (size, partial, *rest) in json.load(file).items()}
-        except (OSError, ValueError, TypeError, AttributeError):
+                        for path, (size, partial, *rest) in json.load(file).items()
+                        if 0 <= size < 2 ** 64}
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
             return {}
 
     def get(self, path):
@@ -574,9 +623,6 @@ class SavedSizes:
         """What set() was given, or ()."""
         rest = self._sizes.get(path, ())[2:]
         return rest if [type(value) for value in rest] == [float, str] else ()
-
-    def is_inside(self, folder):
-        return self._real_path.startswith(folder.rstrip("/") + "/")
 
     def set(self, path, total, rest=(), soon=False):
         total = total and (*total, *rest)
@@ -640,6 +686,7 @@ class Entry:
         self.all_watched = False   # every directory in it is
         self.directories = 0   # how many it had then
         self.covered = False   # and was when last measured, so no change goes unseen
+        self.left_alone = False   # something is mounted there that isn't measured
 
     def add_file(self, file):
         self.drop_file(file)
@@ -876,15 +923,14 @@ class Scanner:
     def _go_on(self):
         """Ask for what was interrupted, if the column is back: Nautilus doesn't always tell.
         This gives up after a while. Then it takes a click."""
-        visible = {}   # that is the same for all in one folder
+        visible = set()   # folders whose contents are
         for path, entry in list(self._interrupted.items()):
-            if entry.parent not in visible:
-                visible[entry.parent] = self._visible(entry)
-            if visible[entry.parent]:
-                if self._wanted(entry) and not entry.covered:
+            if entry.parent in visible or self._visible(entry):
+                visible.add(entry.parent)
+                if self._has_files(entry) and not entry.covered:
                     self._request(entry)
-                    if not entry.busy and not entry.timer:   # it is only the open folder now
-                        continue
+                    if not (entry.busy or entry.timer or entry.left_alone):
+                        continue   # it is only the open folder now
                 del self._interrupted[path]
         self._return_looks -= 1
         if self._return_looks <= 0 or not any(map(self._has_files, self._interrupted.values())):
@@ -908,7 +954,8 @@ class Scanner:
         return bool(entry.files() or entry.renamed_files())
 
     def _wanted(self, entry):
-        return self._has_files(entry) and self._visible(entry)
+        return (self._has_files(entry) and self._visible(entry)
+                and self._mounts.is_measured(entry.real))   # something can be mounted meanwhile
 
     def _start_all(self):
         self._starting = False
@@ -993,7 +1040,8 @@ class Scanner:
     def _fail(self, entry):
         """That says nothing about the folder, so keep its size, but not as up to date."""
         entry.all_watched = False
-        self._finish(entry, *entry.total or (None,))
+        took = max(0, time.time_ns() - entry.measured_at) // 10 ** 6
+        self._finish(entry, *entry.total or (None, False), took)
 
     def _finish(self, entry, size, partial=False, milliseconds=0, complete=False,
                 directories=b""):
@@ -1123,6 +1171,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if not path or file.get_uri_scheme() != "file":
             return self._text_of_nautilus(file)
         real = self._mounts.locate(path)
+        if ((path in self._entries or self._mounts.is_mounted(real))
+                and not self._mounts.is_measured(real)):
+            # To notice when what is mounted there goes away
+            entry = self._entries.setdefault(path, Entry(path, self._saved.get(path)))
+            entry.real, entry.mounts, entry.left_alone = real, self._mounts.around(real), True
+            entry.add_file(file)
         if not self._mounts.is_local(real):
             return self._text_of_nautilus(file)
         try:
@@ -1137,8 +1191,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         identity = info.st_dev, info.st_ino
 
         entry = self._entries.get(path)
-        new = entry is None
-        if new:
+        if entry is None:
             self._prune()
             entry = self._entries[path] = Entry(path, self._saved.get(path))
         if (entry.real, entry.identity) != (real, identity):
@@ -1147,7 +1200,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             self._unwatch(entry)
             entry.real, entry.identity = real, identity
             entry.next_scan = 0
-        if new:
+        entry.left_alone = False
+        if not entry.measured_at:   # since Nautilus started
             self._go_on_resting(entry)
         entry.add_file(file)
         self._request(entry, changed=True)
@@ -1157,8 +1211,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
     def _text_of_nautilus(file):
         """What its own Size column shows, for all that isn't measured here: the size of a file,
         and how many items are in a folder. Nautilus has that ready, or says "—" if it doesn't
-        count them, as on network drives. It calls extensions after counting, and again when
-        something has changed."""
+        count them, as on network drives. It calls extensions after counting."""
         text = file.get_string_attribute("size")
         # The longest number in "1.2 kB (1,234 bytes)" or "12 items", however it is written
         numbers = re.findall(r"\d(?:[^\w()]?\d)*", file.get_string_attribute("size_detail") or "")
@@ -1170,10 +1223,14 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         return self._folder and (entry.parent == self._folder or entry.parent.startswith(
             self._folder.rstrip("/") + "/"))
 
+    def _is_open(self, entry):
+        """The open folder, or one above it."""
+        return f"{self._folder}/".startswith(entry.path.rstrip("/") + "/")
+
     def _showing(self, entry):
         # Nautilus keeps the open folder itself and those above it, but doesn't show them,
         # unless another window does. Then it also keeps what is beside them.
-        if f"{self._folder}/".startswith(entry.path.rstrip("/") + "/") and not any(
+        if self._is_open(entry) and not any(
                 other.parent == entry.parent and other is not entry and other.files()
                 for other in self._entries.values()):
             return False
@@ -1184,6 +1241,13 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         reason to throw away what has been measured so far."""
         if self._in_folder(entry):
             entry.shown_in = self._folder
+        elif self._is_open(entry):
+            beside = [other for other in self._entries.values()
+                      if other.parent == entry.parent and other is not entry]
+            if not any(other.files() for other in beside) and any(
+                    self._mounts.is_local(other.real) and os.path.lexists(other.real)
+                    for other in beside):
+                return False   # Nautilus let go of those, so no window shows them or this
         return (self._visibility.showing_in(entry.parent)
                 or bool(entry.shown_in) and self._visibility.showing_in(entry.shown_in))
 
@@ -1202,11 +1266,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 entry.real, entry.identity = real, None
             if not self._mounts.is_measured(real):   # or something else was mounted there
                 self._unwatch(entry)
-                files, entry.refs = entry.files(), []
-                for file in files:
-                    file.invalidate_extension_info()   # Nautilus will ask again
+                if not entry.left_alone:
+                    entry.left_alone = True
+                    for file in entry.files():
+                        file.invalidate_extension_info()   # Nautilus will ask again
                 return
-            entry.changed = entry.confirm = False
+            entry.changed = entry.confirm = entry.left_alone = False
             self._scanner.add(entry)
         elif not entry.timer:
             self._wait(entry, entry.next_scan - now)
@@ -1228,6 +1293,9 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         return GLib.SOURCE_REMOVE
 
     def _show_result(self, entry, directories, complete):
+        if entry.left_alone:   # something was mounted there meanwhile
+            entry.changed = False
+            return
         rest = self._rest_to_save(entry)
         self._saved.set(entry.path, entry.total, rest,
                         bool(rest) and entry.next_scan - time.monotonic() > SAVE_INTERVAL)
@@ -1262,9 +1330,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         """What _go_on_resting needs to know, or () if that isn't worth it."""
         seconds = entry.next_scan - time.monotonic()
         if (not (entry.total and entry.identity) or seconds <= MIN_INTERVAL
-                or not self._mounts.disk_to_spare(entry.real)[1]
-                # Saving it would change the folder, and so on for ever.
-                or self._saved.is_inside(entry.real)):
+                or not self._mounts.disk_to_spare(entry.real)[1]):
             return ()
         plugged_in = self._mounts.plugged_in(entry.real)
         return (self._since_boot() + seconds, self._which(entry, plugged_in)) if plugged_in else ()
@@ -1303,9 +1369,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         more, and only counts as covered after that."""
         if not self._is_there(entry):
             self._look_for_renamed()
-        watched = (self._watches.watch(entry, directories) and complete
-                   and not self._mounts.others_inside(entry.real))
-        if any(self._changed_since(path, entry.measured_at) for path in directories):
+        # Saving sizes changes the folder they are in. If that led to another measurement, and
+        # that to saving, it would never end. So a click is needed there.
+        others = [path for path in directories if not path.endswith(self._saved.folder)]
+        watched = (self._watches.watch(entry, others) and complete
+                   and len(others) == len(directories))
+        if any(self._changed_since(path, entry.measured_at) for path in others):
             entry.changed = True
         # If something changed, there may be new directories that need watching too.
         entry.all_watched = watched and not entry.changed

@@ -15,9 +15,15 @@ What changed for people who use this. The newest version is first. To update, ru
 - On hard drives, a folder goes on resting after Nautilus was closed, until the drive is unplugged or the
   computer restarts. Before, opening it again read all of it from the drive again.
 - Folders on hard drives with exFAT or FAT, and links, show what is in the Size column instead of `—`.
+- Hard drives below LVM, encryption, RAID or Btrfs on several drives are recognised and spared. With ZFS,
+  which doesn't tell what it uses, that happens if there is a hard drive in the computer.
 
 ### Fixed
 - An exFAT hard drive or a network drive mounted over a folder that was already known was measured.
+- When something was unmounted, the folder below it wasn't measured until F5.
+- After opening a folder that was still being measured, those beside it were measured on for nobody.
+- A folder with something mounted inside was measured again at every click.
+- Damaged or impossible sizes in the saved file could keep the column from working.
 
 ## 1.3.4 (2026-12-29)
 
