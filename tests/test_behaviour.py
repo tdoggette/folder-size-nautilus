@@ -1483,7 +1483,8 @@ def held_up(monkeypatch, tmp_path_factory):
         start(self, [*wait, *command], *args)
 
     monkeypatch.setattr(fs.Job, "__init__", spy)
-    return gate
+    yield gate
+    gate.touch()
 
 
 @pytest.mark.parametrize("what", ["d", "parent", "back"])
