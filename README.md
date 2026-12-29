@@ -23,7 +23,7 @@ nautilus -q
 The [script](install.sh) installs Nautilus's Python bindings if they are missing, which
 asks for your password, then copies [one file](folder_size.py) and turns the column on.
 It knows `apt`, `dnf`, `pacman` and `zypper`; elsewhere, install the bindings yourself
-first. Run it again to update.
+first. Run it again to update; the [changelog](CHANGELOG.md) says what's new.
 
 To remove it:
 

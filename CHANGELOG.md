@@ -1,0 +1,83 @@
+# Changelog
+
+What changed for people who use this. The newest version is first. To update, run the
+[install command](README.md#install) again. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## 1.3.5 (2026-12-29)
+
+### Removed
+- **Network drives are no longer measured.** One person's folder sizes are work for a server that
+  others need too. You see there what Nautilus's own Size column shows. The same goes for folders
+  that can have a server behind them without saying so: mergerfs, overlay and encrypted ones.
+
+### Changed
+- On hard drives, a folder goes on resting after Nautilus was closed, until the drive is unplugged or the
+  computer restarts. Before, opening it again read all of it from the drive again.
+- Folders on hard drives with exFAT or FAT, and links, show what is in the Size column instead of `—`.
+
+### Fixed
+- An exFAT hard drive or a network drive mounted over a folder that was already known was measured.
+
+## 1.3.4 (2026-12-29)
+
+### Removed
+- Folders on hard drives with exFAT or FAT aren't measured any more, as the drive has to jump for each
+  folder inside. SSDs, memory cards and USB sticks still are.
+
+### Changed
+- Hard drives are spared more: one process reads at a time, and a folder rests 50 times as long as measuring
+  it took. Large folders take longer there.
+
+### Fixed
+- Measuring went on after its window was closed or the column hidden. It ends in 2 to 3 seconds now.
+
+## 1.3.3 (2026-12-25)
+
+### Fixed
+- Sizes stopped updating in one window when another was switched to grid view.
+
+## 1.3.2 (2026-12-25)
+
+### Fixed
+- In Nautilus 50, the size of a renamed folder stopped updating, or stayed at `…`.
+
+## 1.3.1 (2026-12-25)
+
+### Fixed
+- Sizes that could stay wrong: of a folder that was deleted and made again or replaced by another, of
+  one that changed just after it was measured, while it was open, or while the column was hidden, and
+  with a second window inside it.
+- Nautilus could freeze when programs wrote without a pause, and on leaving a folder with thousands of
+  folders.
+
+## 1.3.0 (2026-12-24)
+
+### Changed
+- Much faster on hard drives: files are read in about the order in which they are stored.
+- Large folders are measured by several processes at once, small ones are finished first.
+- The column is right-aligned, like Nautilus's own.
+- Uninstalling leaves nothing behind.
+
+### Fixed
+- Nautilus froze with more than 4,096 folders in view.
+- Nothing was measured while every processor core was busy.
+- Sizes could stay wrong after new folders were made during measuring, or after something was mounted.
+
+## 1.2.0 (2026-12-24)
+
+### Added
+- Network drives (until 1.3.4).
+- Changes show by themselves at any depth, in thousands of folders.
+
+## 1.1.0 (2026-12-24)
+
+### Added
+- An installer in one line, and gentler reading from hard drives.
+
+### Fixed
+- Names that aren't valid text, on Ubuntu 26.04.
+
+## 1.0.0 (2026-12-24)
+
+- The Total Size column.

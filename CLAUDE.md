@@ -36,6 +36,7 @@ limits. Its "Development" section says why the code is as it is: read that befor
   the fixes read too. Most serious faults so far were found like that, not by the tests.
 - Publish new performance figures only from a full `bench.sh run` of the released file, on
   a seed no version has seen, with nothing else running.
+- Every new version gets an entry in `CHANGELOG.md`, in words for the people who use it.
 - When a limit changes, change the README's "Limits" with it, in words for people who don't
   program.
 
