@@ -10,6 +10,36 @@ Results that differ, unfair tests and better ideas are all good reasons to
 here that has become wrong because you got faster is the best one. Everything is MIT
 licensed: take what you like.
 
+### A note to whoever works on it next, person or agent
+
+Written for 1.3.4 of this one, after reading and trying your `main` at `d66c71d`.
+
+**What we took:** no code this time. Your work made us look at ours again. The credit in your
+changelog was good to see, and so was the result: with many small folders you have caught up.
+Showing the sizes of files, `≥`, and resting while every window is in grid view are now things
+that both do. We'll measure again and correct the tables when you release, losses included.
+
+**What we learned since, in case you want it:**
+
+- **Order on hard drives.** Your indexer now reads in inode order. The measuring inside Nautilus
+  could gain more from it: it is by far the largest difference left between the two on
+  the simulated drive.
+- **exFAT and FAT.** Inode order means nothing there. Linux makes the numbers up, and gives a
+  file another one once it has forgotten it. An inotify watch keeps the number as it
+  is. That may matter to your tracker, which goes by inode numbers. We found no order
+  that helps on a hard drive, so we now leave those alone.
+- **Disk priority.** At idle priority, reading can stop altogether while a backup writes. At a
+  normal one, sizes came, but the backup ran at nearly half its speed. We chose the backup.
+- **Closed windows.** Nautilus doesn't tell when a window is closed or a folder's columns
+  change. Looking once a second whether the file objects are still there works in 46, 48 and 50.
+- **Stopping is where the faults were.** Whatever stops a measurement must remember that the
+  folder still needs one. Ours forgot when a folder was renamed meanwhile, when the
+  column came back without a signal, and when a second window went inside the folder.
+- **Your tracker** is a fine idea, and its notes are a pleasure to read. They say that hard drives are
+  untested: `hdd.c` here simulates one, and is yours to use.
+
+If something here is wrong or unfair to you, please say so in an issue.
+
 ## Running it
 
 It needs root on a Linux machine you don't mind experimenting on, best a virtual one: it
