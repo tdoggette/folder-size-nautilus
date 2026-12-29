@@ -82,26 +82,32 @@ def test_links_are_followed_but_not_into_a_share(mounts, monkeypatch):
 
 
 def test_shares_are_recognised(mounts):
-    assert mounts.is_remote("/home/me/nas/deep") and mounts.is_remote("/home/me/cloud")
-    assert not any(map(mounts.is_remote, ("/", "/proc/1", "/home/me", "/home/me/nas2")))
-    assert mounts.shares_inside("/home") == ["/home/me/nas", "/home/me/cloud"]
-    assert mounts.shares_inside("/home/me/nas") == []
-    assert mounts.disk("/home/me/nas/x") == ("0:50", False)
+    assert mounts.others_inside("/home") == ["/home/me/nas", "/home/me/cloud"]
+    assert mounts.others_inside("/home/me/nas") == []
 
 
-def test_each_share_opened_in_nautilus_is_separate(mounts):
-    names = {mounts.disk(f"/run/user/1/gvfs/smb-share:server=a,share={name}/x/y")
-             for name in "bcb"}
-    assert names == {(f"0:70/smb-share:server=a,share={name}", False) for name in "bc"}
+@pytest.mark.parametrize("fstype", [
+    "nfs", "nfs4", "cifs", "smb3", "ceph", "fuse.sshfs", "fuse.rclone", "fuse.gvfsd-fuse", "lustre",
+    "autofs", "overlay", "fuse.mergerfs", "fuse.gocryptfs", "ecryptfs", "one of next year"])
+def test_only_what_is_known_to_be_a_disk_here_is_measured(tmp_path, monkeypatch, fstype):
+    """The others are on a server, or can be."""
+    monkeypatch.setattr(fs, "LOCAL_FS", fs.LOCAL_FS - {"overlay"})   # see conftest.py
+    (tmp_path / "mounts").write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 0:9 / /x rw - {fstype.replace(' ', '_')} server:/x rw\n")
+    mounts = fs.Mounts(tmp_path / "mounts")
+    assert mounts.is_measured("/y") and not mounts.is_measured("/x/y")
+    assert not mounts.is_local("/x") and mounts.disks_inside("/") == []
+    assert mounts.others_inside("/") == ["/x"]   # so the helper skips it
 
 
 def test_exfat_is_left_alone_only_on_a_spinning_disk(mounts, tmp_path):
-    assert mounts.is_too_scattered("/home/me/My Disk/x")
-    assert not mounts.is_too_scattered("/etc") and not mounts.is_too_scattered("/home/me")
+    assert not mounts.is_measured("/home/me/My Disk/x")
+    assert mounts.is_measured("/etc") and mounts.is_measured("/home/me")
     assert mounts.disks_inside("/home/me") == []
     (tmp_path / "devices/disk3/queue/rotational").write_text("0\n")
     mounts._load()
-    assert not mounts.is_too_scattered("/home/me/My Disk/x")
+    assert mounts.is_measured("/home/me/My Disk/x")
 
 
 def test_a_spinning_disk_mounted_inside_is_spared_too(mounts):
@@ -125,7 +131,18 @@ def test_usb_sticks_do_not_spin(mounts, tmp_path, removable):
     (tmp_path / "block/8:3").symlink_to(tmp_path / "devices/sdb/part")
     (tmp_path / "devices/sdb/removable").write_text(f"{removable}\n")
     assert mounts.disk("/home/me/My Disk")[1] == (not removable)
-    assert mounts.is_too_scattered("/home/me/My Disk") == (not removable)
+    assert mounts.is_measured("/home/me/My Disk") == removable
+
+
+def test_a_disk_that_is_plugged_in_again_is_told_apart(mounts, tmp_path):
+    number = tmp_path / "devices/disk3/diskseq"
+    assert mounts.plugged_in("/home/me/My Disk/x") is None   # an older Linux
+    number.write_text("7\n")
+    before = mounts.plugged_in("/home/me/My Disk/x")
+    assert before.endswith(" 7") and len(before) > 30   # with which start of the computer
+    number.write_text("8\n")
+    assert mounts.plugged_in("/home/me/My Disk/x") != before
+    assert mounts.plugged_in("/home/me/nas/x") is None
 
 
 def test_disks_inside(mounts, tmp_path):
@@ -165,6 +182,15 @@ def test_results_survive_the_trip_from_the_helper():
 def test_damaged_saved_sizes_are_ignored(tmp_path, content):
     (tmp_path / "sizes.json").write_text(content)
     assert fs.SavedSizes(tmp_path / "sizes.json").get("/a") is None
+
+
+@pytest.mark.parametrize("rest", ["", ", 1", ', null, "x"', ', "x", 1.5', ', 1.5, "x", 2', ', 1.5, "x"'])
+def test_saved_sizes_with_a_strange_rest_are_kept(tmp_path, rest):
+    """1.3.4 and older saved none."""
+    (tmp_path / "sizes.json").write_text(f'{{"/a": [7, false{rest}]}}')
+    saved = fs.SavedSizes(tmp_path / "sizes.json")
+    assert saved.get("/a") == (7, False)
+    assert saved.rest("/a") == ((1.5, "x") if rest == ', 1.5, "x"' else ())
 
 
 def test_saved_sizes_drop_the_oldest(tmp_path, monkeypatch):

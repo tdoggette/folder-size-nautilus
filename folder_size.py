@@ -301,7 +301,7 @@ import struct  # noqa: E402
 
 from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
 
-__version__ = "1.3.4"
+__version__ = "1.3.5"
 
 # All extensions share these names, and the provider class's name, so they must
 # be unique. COLUMN is saved in the user's settings: changing it hides the column.
@@ -319,11 +319,10 @@ COST_FACTOR = 20          # in between: this many times what the last scan took
 LEAST_FACTOR = 4          # and at least this many times, however long that is
 SPINNING_FACTOR = 50      # but always this many on a spinning disk: that is 2% of the time
 SPINNING_MAX_INTERVAL = 7 * 24 * 3600   # GLib can't wait for more than 49 days
-REMOTE_INTERVAL = 60      # the first two for network shares, where a scan is
-REMOTE_MAX_INTERVAL = 3600   # work for another computer too
 MAX_ENTRIES = 4096        # results remembered
 SAVE_DELAY = 3            # seconds from a new result to writing it to disk...
 SAVE_INTERVAL = 60        # ...and at least this long between writes
+SOON_INTERVAL = 8         # or this, as Nautilus ends 12 seconds after its last window is closed
 MAX_WATCHES = 16384       # directories watched for changes in all...
 WATCH_SHARE = 4           # ...but at most one in this many of what the system allows
 FOLDER_SHARE = 4          # one folder gets at most one in this many of ours
@@ -343,22 +342,14 @@ PENDING, UNKNOWN, NOT_MEASURED = "…", "?", "—"
 DISK_FS = frozenset(
     "bcachefs btrfs exfat ext2 ext3 ext4 f2fs fuseblk hfsplus jfs msdos ntfs ntfs3 "
     "reiserfs vfat xfs zfs".split())
-# Also safe to measure when opened directly.
-LOCAL_FS = DISK_FS | frozenset(
-    "ecryptfs fuse.cryfs fuse.encfs fuse.gocryptfs fuse.mergerfs iso9660 overlay "
-    "ramfs squashfs tmpfs udf".split())
+# Also measured when opened directly. Nothing else is, as it may be on a server, where one person's
+# measuring is work for everybody's computer: network shares, and what is laid over other folders
+# without saying on which disk those are, such as overlay, mergerfs and encrypted folders.
+LOCAL_FS = DISK_FS | frozenset("iso9660 ramfs squashfs tmpfs udf".split())
 
 # These don't let on where on the disk a folder is, so measuring one makes a hard drive jump
 # to and fro for each folder inside. They are left alone there.
 SCATTERED_FS = frozenset("exfat msdos vfat".split())
-
-# On another computer, which may be slow or never answer. Only separate processes
-# touch these, so that Nautilus can't freeze. Anything else, such as /proc, is not
-# measured at all.
-REMOTE_FS = frozenset(
-    "9p afs ceph cifs coda gfs2 lustre ncpfs nfs nfs4 ocfs2 orangefs smb3 smbfs "
-    "vboxsf virtiofs".split())
-REMOTE_SCHEMES = frozenset("afp dav davs ftp ftpis ftps nfs sftp smb".split())
 
 # Nautilus sorts extension columns by comparing the text byte by byte. These
 # characters are invisible and in ascending byte order, so a fixed-width number
@@ -406,9 +397,12 @@ class Mounts:
         self._disks = {}
         self._found = {}    # directory: its row in the table
         self._real = {}     # directory: where it really is
-        self._inner = [     # the mounts that matter when they are inside a folder
-            (point, *row) for point, row in self._table.items()
-            if row[0] in DISK_FS or self._remote(row[0])]
+        self._inside = {}   # directory: the mounts somewhere inside it, with their rows
+        for point, row in self._table.items():
+            folder = point
+            while folder != "/":
+                folder = os.path.dirname(folder)
+                self._inside.setdefault(folder, []).append((point, *row))
 
     @staticmethod
     def _parse(data):
@@ -476,45 +470,41 @@ class Mounts:
     def is_local(self, path):
         return self._find(path)[0] in LOCAL_FS
 
-    def is_too_scattered(self, path):
-        return self._scattered(*self._find(path))
+    def is_measured(self, path):
+        row = self._find(path)
+        return row[0] in LOCAL_FS and not self._scattered(*row)
 
     def _scattered(self, fstype, _identity, device, source):
         return fstype in SCATTERED_FS and self._disk(device, source)[1]
 
-    def is_remote(self, path):
-        return self._remote(self._find(path)[0])
-
-    @staticmethod
-    def _remote(fstype):
-        # Programs can offer any kind of filesystem as "fuse.something".
-        return fstype in REMOTE_FS or fstype.startswith("fuse.") and fstype not in LOCAL_FS
-
     def around(self, path):
         """Everything about mounts that matters for path."""
-        return self._find(path), self._inside(path)
+        return self._find(path), self._inside.get(path, [])
 
-    def _inside(self, path):
-        prefix = path.rstrip("/") + "/"
-        return [mount for mount in self._inner
-                if mount[0].startswith(prefix) and mount[0] != "/"]
-
-    def shares_inside(self, path):
-        return [point for point, fstype, *_ in self._inside(path) if self._remote(fstype)]
+    def others_inside(self, path):
+        """What is mounted there without being a disk. It isn't even asked what it is: that could be
+        work for a server, and if that has died, it never answers."""
+        return [point for point, fstype, *_ in self._inside.get(path, ())
+                if fstype not in DISK_FS]
 
     def disk(self, path):
-        """(name, spinning) of the disk or share that holds path."""
-        fstype, _, device, source = self._find(path)
-        if self._remote(fstype):
-            if fstype == "fuse.gvfsd-fuse":   # one mount for all shares Nautilus opened
-                device += "/" + path[path.find("/gvfs/") + 6:].partition("/")[0]
-            return device, False
-        return self._disk(device, source)
+        """(name, spinning) of the disk that holds path."""
+        return self._disk(*self._find(path)[2:])
 
     def disk_to_spare(self, path):
         """The same, but if a spinning disk is mounted inside path, that one."""
         disks = [self.disk(path), *map(self.disk, self.disks_inside(path))]
         return next((disk for disk in disks if disk[1]), disks[0])
+
+    def plugged_in(self, path):
+        """Names the time that disk_to_spare(path) was plugged in, or None. Linux numbers disks
+        as they come, and starts again with the computer."""
+        try:
+            with open(self.disk_to_spare(path)[0] + "/diskseq", encoding="ascii") as disk, \
+                    open("/proc/sys/kernel/random/boot_id", encoding="ascii") as boot:
+                return f"{boot.read().strip()} {int(disk.read())}"
+        except (OSError, ValueError):
+            return None
 
     def _disk(self, device, source):
         if device not in self._disks:
@@ -546,7 +536,7 @@ class Mounts:
         """Mount points below path whose files its own filesystem doesn't hold."""
         seen = {self._find(path)[1]}
         found = []
-        for point, fstype, identity, *where in self._inside(path):
+        for point, fstype, identity, *where in self._inside.get(path, ()):
             if (fstype in DISK_FS and identity not in seen
                     and not self._scattered(fstype, identity, *where)):
                 seen.add(identity)
@@ -555,29 +545,49 @@ class Mounts:
 
 
 class SavedSizes:
-    """The last known sizes, so that a folder seen before shows one at once."""
+    """The last known sizes, so that a folder seen before shows one at once.
+
+    For a folder on a spinning disk also until when it rests, as Nautilus ends when its last
+    window is closed: (seconds since the computer started, which folder that was)."""
 
     def __init__(self, path=None):
         self._path = path or os.path.join(
             GLib.get_user_cache_dir(), "folder-size-nautilus", "sizes.json")
+        self._real_path = os.path.realpath(self._path)
         self._sizes = self._load()
         self._timer = 0
+        self._soon = False   # whether that is before Nautilus can have ended
         self._saved_at = float("-inf")
 
     def _load(self):
         try:
             with open(self._path, encoding="utf-8") as file:
-                return {path: (int(size), bool(partial))
-                        for path, (size, partial) in json.load(file).items()}
+                return {path: (int(size), bool(partial), *rest)
+                        for path, (size, partial, *rest) in json.load(file).items()}
         except (OSError, ValueError, TypeError, AttributeError):
             return {}
 
     def get(self, path):
-        return self._sizes.get(path)
+        return self._sizes[path][:2] if path in self._sizes else None
 
-    def set(self, path, total):
-        if self._sizes.pop(path, None) != total and not self._timer:
-            wait = max(SAVE_DELAY, self._saved_at + SAVE_INTERVAL - time.monotonic())
+    def rest(self, path):
+        """What set() was given, or ()."""
+        rest = self._sizes.get(path, ())[2:]
+        return rest if [type(value) for value in rest] == [float, str] else ()
+
+    def is_inside(self, folder):
+        return self._real_path.startswith(folder.rstrip("/") + "/")
+
+    def set(self, path, total, rest=(), soon=False):
+        total = total and (*total, *rest)
+        soon = soon and not self._soon
+        if self._sizes.pop(path, None) != total and (soon or not self._timer):
+            interval = SAVE_INTERVAL
+            if soon:
+                self._soon, interval = True, min(SOON_INTERVAL, SAVE_INTERVAL)
+                if self._timer:
+                    GLib.source_remove(self._timer)
+            wait = max(SAVE_DELAY, self._saved_at + interval - time.monotonic())
             self._timer = GLib.timeout_add_seconds(int(wait), self._save)
         if total is not None:
             self._sizes[path] = total   # last, so the oldest are dropped first
@@ -586,6 +596,7 @@ class SavedSizes:
 
     def _save(self):
         self._timer = 0
+        self._soon = False
         self._saved_at = time.monotonic()
         try:
             os.makedirs(os.path.dirname(self._path), mode=0o700, exist_ok=True)
@@ -614,7 +625,7 @@ class Entry:
         self.parent = os.path.dirname(path)
         self.shown_in = None   # the open folder it was last seen in, if it was expanded there
         self.real = path       # the same, but not through links
-        self.identity = None   # its device and inode number, unless it is on a share
+        self.identity = None   # its device and inode number
         self.total = total     # the last result: (size, partial), or None
         self.text = format_total(*total) if total else None
         self.measured_at = 0   # when the last scan began, in nanoseconds since 1970
@@ -753,7 +764,7 @@ class Job:
         self._read()
 
     def stop(self):
-        """This has no effect while it waits for a disk or share that doesn't answer."""
+        """This has no effect while it waits for a disk that doesn't answer."""
         self.stopped = True
         self._process.force_exit()
 
@@ -789,7 +800,7 @@ class Job:
 
 
 class Disk:
-    """What is waiting for and running on one disk or share."""
+    """What is waiting for and running on one disk."""
 
     def __init__(self):
         self.waiting = {}   # path: entry
@@ -886,7 +897,7 @@ class Scanner:
 
     def _interrupt(self, entry):
         entry.busy = False
-        if self._has_files(entry) and not self._mounts.is_remote(entry.real):
+        if self._has_files(entry):
             self._interrupted[entry.path] = entry
             self._return_looks = RETURN_LOOKS
             self._keep_looking()
@@ -909,8 +920,7 @@ class Scanner:
         """Start what is waiting, if it may run now.
 
         On a spinning disk only the latest job runs and the others are paused: moving
-        between two places is slower than doing them in turn. A share gets one job, as
-        that may never end: if the server has died, more would only add to the pile."""
+        between two places is slower than doing them in turn."""
         entries = []
         for entry in list(disk.waiting.values()):
             if len(entries) == MAX_BATCH:
@@ -926,8 +936,7 @@ class Scanner:
             entries = entries[:len(entries) // 2]
         path = entries[0].real
         _, spinning = self._mounts.disk_to_spare(path)
-        remote = self._mounts.is_remote(path)
-        if remote and disk.jobs or not spinning and len(disk.jobs) >= MAX_JOBS:
+        if not spinning and len(disk.jobs) >= MAX_JOBS:
             return
         for entry in entries:
             del disk.waiting[entry.path]
@@ -949,10 +958,10 @@ class Scanner:
 
         skip, include = set(), set()
         for entry in entries:
-            skip.update(self._mounts.shares_inside(entry.real))
+            skip.update(self._mounts.others_inside(entry.real))
             include.update(self._mounts.disks_inside(entry.real))
         command = [*self._command,
-                   str(self.max_directories), "1" if remote or spinning else str(WORKERS),
+                   str(self.max_directories), "1" if spinning else str(WORKERS),
                    str(len(skip)), str(len(include)),
                    *skip, *include, *(entry.real for entry in entries)]
         try:
@@ -990,11 +999,8 @@ class Scanner:
                 directories=b""):
         entry.busy = False
         took = milliseconds / 1000
-        shortest, longest = ((REMOTE_INTERVAL, REMOTE_MAX_INTERVAL)
-                             if self._mounts.is_remote(entry.real) else
-                             (MIN_INTERVAL, MAX_INTERVAL))
         entry.next_scan = time.monotonic() + max(
-            shortest, min(took * COST_FACTOR, longest), took * LEAST_FACTOR,
+            MIN_INTERVAL, min(took * COST_FACTOR, MAX_INTERVAL), took * LEAST_FACTOR,
             min(took * SPINNING_FACTOR, SPINNING_MAX_INTERVAL)
             if self._mounts.disk_to_spare(entry.real)[1] else 0)
         entry.total = None if size is None else (size, partial)
@@ -1017,7 +1023,6 @@ class ColumnVisibility:
         self._viewer = Gio.Settings.new("org.gnome.nautilus.preferences")
         self._columns = Gio.Settings.new("org.gnome.nautilus.list-view")
         self._custom = {}      # folder: (when read, columns)
-        self._reading = set()  # folders on shares, whose answer may never come
         self._on_change = on_change
         self._viewer.connect("changed::default-folder-viewer", self._changed)
         self._columns.connect("changed::default-visible-columns", self._changed)
@@ -1045,29 +1050,15 @@ class ColumnVisibility:
     def _custom_columns(self, folder):
         now = time.monotonic()
         read_at, columns = self._custom.get(folder, (None, None))
-        if read_at is not None and now - read_at <= self.TTL or folder in self._reading:
+        if read_at is not None and now - read_at <= self.TTL:
             return columns
-        location = Gio.File.new_for_path(folder)
-        if self._mounts.is_remote(self._mounts.real(folder)):
-            self._reading.add(folder)
-            location.query_info_async(self.KEY, Gio.FileQueryInfoFlags.NONE,
-                                      GLib.PRIORITY_DEFAULT, None, self._read, folder)
-            return columns
+        if not self._mounts.is_local(self._mounts.real(folder)):   # it may never answer
+            return None
         try:
-            return self._store(folder, location.query_info(
+            return self._store(folder, Gio.File.new_for_path(folder).query_info(
                 self.KEY, Gio.FileQueryInfoFlags.NONE, None))
         except GLib.Error:
             return self._store(folder, None)
-
-    def _read(self, location, result, folder):
-        self._reading.discard(folder)
-        before = self._custom.get(folder, (None, None))[1]
-        try:
-            info = location.query_info_finish(result)
-        except GLib.Error:
-            info = None
-        if self._store(folder, info) != before:
-            self._on_change()
 
     def _store(self, folder, info):
         columns = info.get_attribute_stringv(self.KEY) if info else None
@@ -1129,33 +1120,25 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     def _text_for(self, file):
         path = file.get_location().get_path()
-        scheme = file.get_uri_scheme()
-        if not path or scheme != "file" and scheme not in REMOTE_SCHEMES:
-            return ""
-        real, identity = self._mounts.locate(path), None
-        if self._mounts.is_local(real):
-            try:
-                info = os.lstat(real)
-            except OSError:
-                return UNKNOWN
-            if S_IFMT(info.st_mode) == S_IFREG:
-                return format_total(info.st_size)
-            if S_IFMT(info.st_mode) != S_IFDIR:
-                return NOT_MEASURED   # links and devices take no space of their own
-            if self._mounts.is_too_scattered(real):
-                return NOT_MEASURED
-            identity = info.st_dev, info.st_ino
-        elif self._mounts.is_remote(real):
-            # Go by what Nautilus knows: asking the share could freeze it.
-            if file.get_file_type() == Gio.FileType.REGULAR:
-                return self._remote_file_size(file)
-            if file.get_file_type() != Gio.FileType.DIRECTORY:
-                return NOT_MEASURED
-        else:
-            return NOT_MEASURED
+        if not path or file.get_uri_scheme() != "file":
+            return self._text_of_nautilus(file)
+        real = self._mounts.locate(path)
+        if not self._mounts.is_local(real):
+            return self._text_of_nautilus(file)
+        try:
+            info = os.lstat(real)
+        except OSError:
+            return UNKNOWN
+        if S_IFMT(info.st_mode) == S_IFREG:
+            return format_total(info.st_size)
+        # Links and devices take no space of their own.
+        if S_IFMT(info.st_mode) != S_IFDIR or not self._mounts.is_measured(real):
+            return self._text_of_nautilus(file)
+        identity = info.st_dev, info.st_ino
 
         entry = self._entries.get(path)
-        if entry is None:
+        new = entry is None
+        if new:
             self._prune()
             entry = self._entries[path] = Entry(path, self._saved.get(path))
         if (entry.real, entry.identity) != (real, identity):
@@ -1164,16 +1147,23 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             self._unwatch(entry)
             entry.real, entry.identity = real, identity
             entry.next_scan = 0
+        if new:
+            self._go_on_resting(entry)
         entry.add_file(file)
         self._request(entry, changed=True)
         return entry.text or PENDING
 
     @staticmethod
-    def _remote_file_size(file):
-        """From Nautilus's own text, such as "1.2 kB (1,234 bytes)" or "12 bytes"."""
-        numbers = re.findall(r"\d+", (file.get_string_attribute("size_detail") or ""
-                                      ).rpartition("(")[2])
-        return format_total(int("".join(numbers))) if numbers else UNKNOWN
+    def _text_of_nautilus(file):
+        """What its own Size column shows, for all that isn't measured here: the size of a file,
+        and how many items are in a folder. Nautilus has that ready, or says "—" if it doesn't
+        count them, as on network drives. It calls extensions after counting, and again when
+        something has changed."""
+        text = file.get_string_attribute("size")
+        # The longest number in "1.2 kB (1,234 bytes)" or "12 items", however it is written
+        numbers = re.findall(r"\d(?:[^\w()]?\d)*", file.get_string_attribute("size_detail") or "")
+        digits = max((re.sub(r"\D", "", number) for number in numbers), key=len, default="")
+        return sort_key(int(digits[:18])) + text if text and digits else NOT_MEASURED
 
     def _in_folder(self, entry):
         """In the open folder, or in one expanded inside it."""
@@ -1210,10 +1200,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             if real != entry.real:   # a link leads elsewhere now
                 self._unwatch(entry)
                 entry.real, entry.identity = real, None
-                if self._mounts.is_too_scattered(real):
-                    for file in entry.files():
-                        file.invalidate_extension_info()   # Nautilus will ask again
-                    return
+            if not self._mounts.is_measured(real):   # or something else was mounted there
+                self._unwatch(entry)
+                files, entry.refs = entry.files(), []
+                for file in files:
+                    file.invalidate_extension_info()   # Nautilus will ask again
+                return
             entry.changed = entry.confirm = False
             self._scanner.add(entry)
         elif not entry.timer:
@@ -1236,7 +1228,9 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         return GLib.SOURCE_REMOVE
 
     def _show_result(self, entry, directories, complete):
-        self._saved.set(entry.path, entry.total)
+        rest = self._rest_to_save(entry)
+        self._saved.set(entry.path, entry.total, rest,
+                        bool(rest) and entry.next_scan - time.monotonic() > SAVE_INTERVAL)
         # There may be a hard link now, or a directory that was made just before the watches
         # were set. That goes unnoticed on disks that keep times to 2 s only.
         if not complete or len(directories) != entry.directories:
@@ -1256,12 +1250,41 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             if file.get_string_attribute(ATTRIBUTE) != entry.text:
                 file.add_string_attribute(ATTRIBUTE, entry.text)
                 self._last_result = time.monotonic()
-        if (directories and not entry.all_watched and self._showing(entry)
-                and not self._mounts.is_remote(entry.real)):
+        if entry.mounts != self._mounts.around(entry.real):
+            entry.changed = True   # one of directories may be on a share now
+        elif directories and not entry.all_watched and self._showing(entry):
             self._watch(entry, directories, complete)
         if entry.changed or entry.confirm:
             entry.changed = False
             self._request(entry, changed=True)
+
+    def _rest_to_save(self, entry):
+        """What _go_on_resting needs to know, or () if that isn't worth it."""
+        seconds = entry.next_scan - time.monotonic()
+        if (not (entry.total and entry.identity) or seconds <= MIN_INTERVAL
+                or not self._mounts.disk_to_spare(entry.real)[1]
+                # Saving it would change the folder, and so on for ever.
+                or self._saved.is_inside(entry.real)):
+            return ()
+        plugged_in = self._mounts.plugged_in(entry.real)
+        return (self._since_boot() + seconds, self._which(entry, plugged_in)) if plugged_in else ()
+
+    def _go_on_resting(self, entry):
+        """As it did when Nautilus ended, if this is still the same folder, and its disk has
+        been here all the time: another computer may have changed what is on it."""
+        until, which = self._saved.rest(entry.path) or (0, "")
+        seconds = until - self._since_boot()
+        if (0 < seconds <= SPINNING_MAX_INTERVAL and entry.identity
+                and which == self._which(entry, self._mounts.plugged_in(entry.real))):
+            entry.next_scan = time.monotonic() + seconds
+
+    @staticmethod
+    def _since_boot():
+        return time.clock_gettime(time.CLOCK_BOOTTIME)   # nobody sets this one
+
+    @staticmethod
+    def _which(entry, plugged_in):
+        return " ".join(map(str, (plugged_in, *entry.identity)))
 
     @staticmethod
     def _changed_since(path, moment):
@@ -1281,7 +1304,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if not self._is_there(entry):
             self._look_for_renamed()
         watched = (self._watches.watch(entry, directories) and complete
-                   and not self._mounts.shares_inside(entry.real))
+                   and not self._mounts.others_inside(entry.real))
         if any(self._changed_since(path, entry.measured_at) for path in directories):
             entry.changed = True
         # If something changed, there may be new directories that need watching too.
@@ -1293,7 +1316,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         for entry in list(self._entries.values()):
             mounts = self._mounts.around(entry.real)
             if entry.mounts not in (None, mounts):
-                entry.mounts = mounts
+                entry.mounts = None if entry.busy else mounts   # for _show_result
                 self._unwatch(entry)
                 for file in entry.files():
                     file.invalidate_extension_info()   # Nautilus will ask again

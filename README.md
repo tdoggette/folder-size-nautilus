@@ -40,16 +40,15 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
   folder, close the window or hide the column.
 - Goes easy on hard drives: it reads in about the order in which things are stored, to
   keep the drive from jumping back and forth. That was tried on a simulated drive only.
-- Measures network shares too, whether mounted (NFS, SMB, sshfs) or opened in Nautilus
-  (`smb://`, `sftp://`). Only separate processes touch them, one per share, so a server
-  that stops answering doesn't freeze Nautilus.
+- Leaves network drives alone. Nobody who looks after a server will notice that you have this.
+  There it shows what Nautilus's own Size column does.
 
 | Text | Meaning |
 |---|---|
 | `1.2 GB` | Total size of the files inside. A file with several hard links counts once. |
 | `≥ 1.2 GB` | Part of the folder can't be read, so the real total may be larger. |
 | `…` | Being measured for the first time. |
-| `—` | Not measured: a link, a system folder such as `/proc`, or a folder on a hard drive with exFAT or FAT. |
+| as in the Size column, such as `12 items` or `—` | Not measured: a link, a system folder such as `/proc`, anything on a network drive, or a folder on a hard drive with exFAT or FAT. |
 | `?` | Measuring failed and no earlier size is known, or the folder has gone. |
 
 This is the size of the files' contents, not the disk space they occupy. Other local
@@ -65,9 +64,12 @@ are not.
   measured again, even if you click or press F5. If it took a tenth of a second, that is 2
   seconds; if it took 1 second, 20 seconds; if it took 6 to 30 seconds, 2 minutes. Beyond
   that it is 4 times as long as it took. On a hard drive it is always 50 times as long, to
-  spare the drive: 50 seconds for 1 second. The last size stays visible meanwhile.
+  spare the drive: 50 seconds for 1 second. That goes on while Nautilus is closed, until the
+  drive is unplugged or the computer restarts. The last size stays visible meanwhile, and
+  nothing marks it as old. Folders that contain `~/.cache` are read
+  again each time Nautilus was closed.
 - **exFAT and FAT on hard drives.** Common on USB drives. Folders there aren't measured and show
-  `—`: these formats don't tell where on the disk things are, so the drive would have to
+  what they do in the Size column: these formats don't tell where on the disk things are, so the drive would have to
   jump for every folder inside. On SSDs, memory cards and USB sticks they are measured. Some
   USB cases make an SSD look like a hard drive. Then it is treated like one.
 - **Busy hard drives.** Other programs get the disk first, if your system's disk scheduler goes by
@@ -76,9 +78,15 @@ are not.
 - **Several windows.** Measuring stops soon after a window is closed or the column is hidden.
   But if one window is in grid view and another shows a list, the folders in
   the grid may be measured too.
-- **Network shares.** Changes there don't show by themselves. Click in the folder, press
-  F5, or leave it and come back. Folders on a share rest for at least a minute, and slow
-  ones for up to an hour or more.
+- **Grid view.** Sizes are for the list. Nautilus offers Total Size for the text under icons
+  too, but nothing shows there.
+- **Network drives.** Nothing on them is measured, however they are connected, and you see the same as
+  in the Size column. That is on purpose, as one person's
+  folder sizes would be work for a server that others need too. The same goes for folders that
+  can have a server behind them without saying so: those made by mergerfs, overlay, or programs for
+  encrypted folders, even if that is your whole home folder. A disk image that a server provides as if it were a disk, as with iSCSI,
+  can't be told from a real one. If your home folder is on a server, so are the extension's own two small
+  files.
 - **Hard links.** If a file also has a name outside the folder and is changed through that
   one, the new size shows when you click in the folder.
 - **Two windows.** If one window is inside a folder that another window shows, its size
@@ -96,8 +104,9 @@ terminal: errors from the extension are printed there.
 aim and prompted the live updates and saved sizes here. It does much more around the
 column: packages, updates, settings, indexing and KDE. This one is only the column. Below
 is its version 1.2.0 next to version 1.3.1 of this one. Since then only 1.3.2 to
-1.3.4 have come out. They fix sizes of renamed folders in Nautilus 50, sizes with several
-windows open, and measuring for closed windows. 1.3.4 also spares hard drives more,
+1.3.5 have come out. They fix sizes of renamed folders in Nautilus 50, sizes with several
+windows open, and measuring for closed windows. 1.3.5 also stops measuring
+shares (rows 7 and 8). 1.3.4 and 1.3.5 spare hard drives more,
 which makes it slower there: row 12 took about 2.2 s in two runs, so that one is now behind.
 Their development version has caught up with many small folders and does rows 2 and 6 of the
 features too. The tables will be redone when it is released.
@@ -113,8 +122,8 @@ features too. The tables will be redone when it is released.
 | 4 | Shows the last known sizes after a restart | up to 4,096 | up to 1,000,000, adjustable |
 | 5 | File with several hard links | counted once, like `du` | counted for each link, like Properties |
 | 6 | Folder that can't be fully read | marked `≥` | not marked |
-| 7 | Shares opened in Nautilus, such as `smb://` | yes | no, blank |
-| 8 | Shares mounted as folders | yes | yes |
+| 7 | Shares opened in Nautilus, such as `smb://` | as in the Size column, on purpose | no, blank |
+| 8 | Shares mounted as folders | as in the Size column, on purpose | yes |
 | 9 | Share mounted inside a local folder | left out | included |
 | 10 | Other disks mounted inside a folder | included | included |
 | | **How it works** | | |
@@ -214,7 +223,7 @@ read before.
 `make check` needs `make`, `pytest`, `shellcheck` and the bindings. The tests use real
 folders and processes with a stand-in for Nautilus, and run on Debian 13, Ubuntu 24.04
 and Ubuntu 26.04. Nautilus 46, 48 and 50 were checked by hand, with a Samba share and a
-simulated hard drive. No physical hard drive, NFS server or `sftp://` share has been tried.
+simulated hard drive. No physical hard drive or NFS server has been tried.
 
 - **Sorting.** Nautilus sorts extension columns by comparing their text byte by byte.
   Each size starts with a fixed-width number written in invisible characters.
@@ -237,6 +246,10 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
   and nearly halved the backup's speed. For the same reason folders on a
   hard drive are read by one process at a time, and each folder then rests for 50 times as
   long as that took. A hard drive mounted inside a folder counts too.
+- **Rests outlive Nautilus.** It ends soon after its last window is closed. Without a saved rest,
+  opening a folder again read it all from the drive again. Linux gives each disk a new number when
+  it is plugged in, so a rest doesn't count for a drive that was away: another computer may
+  have changed it.
 - **Closed windows.** Nautilus doesn't tell when a window is closed. The same look every second
   ends a helper that nobody is waiting for, so that a USB drive can come to rest.
 - **No exFAT or FAT on hard drives.** Linux makes up the inode numbers there, so they say nothing
@@ -244,8 +257,12 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
   faster than another, nor were 4 or 8 processes. USB sticks claim to be spinning
   too, but also to be removable, which USB hard drives
   normally don't. That wasn't tried on real ones.
-- **Dead shares.** A process waiting for one often can't be killed, so nothing more is
-  started on that share until it ends. A share inside a local folder is never touched.
+- **Only disks in this computer.** Up to 1.3.4, shares were measured politely: one process, rests of up
+  to an hour. But a server sees everybody's requests added up, and no client can see those. So now
+  only filesystems known to be on a local disk are measured, and unknown ones are not. In a test
+  with a share that counts what it is asked, Nautilus asked as much with this as
+  without. What is mounted inside a local folder without being a disk
+  isn't even asked what it is.
 - **What changed meanwhile.** Watches can only be set once a folder's directories are
   known. So a folder is measured once more after that, when nothing else is being
   measured, and only then counts as fully watched.

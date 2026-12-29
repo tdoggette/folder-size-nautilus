@@ -5,6 +5,7 @@ first, half and all of the $P_N folders in $P_F had a size, and the longest time
 Nautilus's main loop didn't run ("gap"). With $P_LIVE, logs every change of that one
 folder's text instead."""
 
+import gc
 import json
 import os
 import time
@@ -50,12 +51,24 @@ class ZzProbe(GObject.GObject, Nautilus.InfoProvider):
         self.last = time.monotonic()
         return True
 
+    @staticmethod
+    def own_size_column():
+        """{path: text} for nautilus-extensions-pack, which writes into the cells of Nautilus's own
+        column, and only those on the screen. A text only if it is from there."""
+        for thing in gc.get_objects():
+            if hasattr(type(thing), "_bind_label_for_item"):
+                return {cell["path"]: cell["label"].get_text() if cell["last_applied"] else ""
+                        for cell in thing._bound_labels.values()}
+        return {}
+
     def look_at_one(self, now):
         # By where it is now: Nautilus 50 doesn't tell when a file is renamed.
         files = (ref() for ref in self.files.values())
         file = next((file for file in files if file and not file.is_gone()
                      and file.get_location().get_path() == LIVE), None)
         text = file and file.get_string_attribute(ATTRIBUTE)
+        if ATTRIBUTE == "own-size-column":
+            text = self.own_size_column().get(LIVE)
         if text != self.shown:
             self.shown = text
             with open(OUT + ".live", "a", encoding="utf-8") as log:
@@ -65,9 +78,13 @@ class ZzProbe(GObject.GObject, Nautilus.InfoProvider):
         files = {path: ref() for path, ref in self.files.items()}
         texts = {path: (file.get_string_attribute(ATTRIBUTE) or "").lstrip(INVISIBLE)
                  for path, file in files.items() if file}
+        count = COUNT
+        if ATTRIBUTE == "own-size-column":
+            texts = self.own_size_column()
+            count = len(texts) or 1
         done = sum(any(map(str.isdigit, text)) for text in texts.values())
         before = len(self.times)
-        for name, wanted in (("first", 1), ("half", COUNT // 2), ("all", COUNT)):
+        for name, wanted in (("first", 1), ("half", count // 2 or 1), ("all", count)):
             if done >= wanted and name not in self.times:
                 self.times[name] = round(now - self.opened, 3)
         if self.ticks % 25 == 0 or len(self.times) > before:

@@ -121,21 +121,27 @@ def details(values):
         print(*key, f"| {statistics.median(found):g} [{min(found):g} to {max(found):g}]")
 
 
-def sizes(truth_file, name, texts_file):
-    """Shown sizes have two digits or more, so allow for the rounding of those."""
+def sizes(truth_file, name, texts_file, megabyte=1e6):
+    """Shown sizes are rounded, or cut off, so allow for one more or less of the last digit.
+    The truth is what make_disk.py wrote, or the output of du."""
     with open(truth_file, encoding="utf-8") as file:
-        truth = json.load(file)[name]
+        if truth_file.endswith(".json"):
+            truth = json.load(file)[name]
+        else:
+            truth = {path.rpartition("/")[2]: int(size)
+                     for size, path in (line.rstrip("\n").split("\t") for line in file)}
     with open(texts_file, encoding="utf-8") as file:
         texts = json.load(file)
-    units = {"bytes": 1, "byte": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9}
+    units = {"bytes": 1, "byte": 1, "B": 1, "kB": 1e3, "KB": 1e3, "MB": float(megabyte), "GB": 1e9,
+             "KiB": 2 ** 10, "MiB": 2 ** 20, "GiB": 2 ** 30}
     right = 0
     for path, text in texts.items():
-        size = re.match(r"([\d.,]+)\W*(\w+)", text)
+        size = re.search(r"([\d.,]+)\W*(\w+)", text)
         if not size:
             continue   # it says that it failed
         shown, unit = size.groups()
         off = abs(float(shown) * units[unit] - truth[path.rpartition("/")[2]])
-        right += off <= max(units[unit] * 0.051, 1)
+        right += off <= units[unit] * 10.0 ** -len(shown.partition(".")[2]) * 1.01
     print(f"right={right} wrong={len(texts) - right}")
 
 

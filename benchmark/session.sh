@@ -4,6 +4,7 @@
 # shellcheck disable=SC2153
 # From bench.sh: PRODUCT COLUMN ATTRIBUTE DISK DEVICE SET KIND SECONDS_ FOLDER COUNT NUMBER
 R=/tmp/run$NUMBER
+[ "$ATTRIBUTE" = own-size-column ] && PROBE_EVERY=${PROBE_EVERY:-200}   # looking costs more
 export P_EVERY=${PROBE_EVERY:-} P_ATTRIBUTE=$ATTRIBUTE P_F=$FOLDER P_N=$COUNT P_OUT=$R/out
 [ "$SET" = live ] && export P_LIVE=$FOLDER/d
 
@@ -104,6 +105,16 @@ close | hide)  # close the window, or hide the column, while its folders are bei
     say "first=$((r1 - r)) after=$(($(reads) - r1)) looks_with_helper=$running/100" \
         "windows=$(xdotool search --onlyvisible --class nautilus | wc -l)"
     [ -z "${writer:-}" ] || kill "$writer" ;;
+reopen) # close the last window, wait for Nautilus to end, and open the folder again
+    nautilus "$FOLDER" > "$R/log" 2>&1 & pid=$!
+    sleep 20
+    window=$(xdotool search --onlyvisible --class nautilus | tail -1)
+    xdotool windowfocus --sync "$window" key ctrl+w
+    a=$(now); wait $pid; b=$(now)
+    touch "$R/ended"; sleep 2   # bench.sh empties the disk cache
+    r=$(reads); nautilus "$FOLDER" >> "$R/log" 2>&1 & pid=$!
+    sleep 15
+    say "ended_after=$(awk -v a="$a" -v b="$b" 'BEGIN {printf "%.0f", b - a}') again=$(($(reads) - r))" ;;
 memory)
     start; open_folder
     say "peak=$(python3 /bench/peak.py $pid "$SECONDS_")" ;;

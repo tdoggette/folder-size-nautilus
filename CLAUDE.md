@@ -15,6 +15,8 @@ limits. Its "Development" section says why the code is as it is: read that befor
 - On a hard drive, sparing the drive comes before everything else, speed included. SSDs must not
   get slower for it. File systems that can't be measured gently there are dropped.
 - A disk isn't touched while no window shows the column.
+- Whoever looks after a network must never notice that somebody has this installed. Nothing that can
+  be on a server is measured or asked anything.
 - show-folder-size-nautilus is a friendly rival. The comparison must be one that its author
   would call fair: losses shown, everything repeatable, at most 30 rows, chosen by the rule
   in `benchmark/README.md`. Never tune the code to the benchmark.
@@ -37,5 +39,5 @@ limits. Its "Development" section says why the code is as it is: read that befor
 - When a limit changes, change the README's "Limits" with it, in words for people who don't
   program.
 
-Never tried: an NFS server, an `sftp://` share, a FAT disk. The owner has an exFAT hard drive on
+Never tried: an NFS server, a FAT disk. The owner has an exFAT hard drive on
 USB: 1.3.3 made it thrash, so since 1.3.4 it is left alone.

@@ -128,11 +128,8 @@ def test_a_folder_can_have_its_own_columns(settings, custom, monkeypatch):
     assert visibility.showing_in(FOLDER)
 
 
-def test_a_share_is_asked_without_waiting(settings, custom, monkeypatch):
+def test_a_share_is_not_asked_for_its_columns(settings, custom, monkeypatch):
+    """A local disk can be mounted inside one."""
     custom[FOLDER] = ["name", "size"]
-    monkeypatch.setattr(fs.Mounts, "is_remote", lambda *_args: True)
-    changes = []
-    visibility = fs.ColumnVisibility(fs.Mounts(), lambda: changes.append(1))
-    assert visibility.showing_in(FOLDER)   # by the general settings, so far
-    handle_events()
-    assert changes and not visibility.showing_in(FOLDER)
+    monkeypatch.setattr(fs.Mounts, "is_local", lambda *_args: False)
+    assert fs.ColumnVisibility(fs.Mounts(), lambda: None).showing_in(FOLDER)

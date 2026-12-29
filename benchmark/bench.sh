@@ -5,6 +5,7 @@
 #   bench.sh shares DIR   network share checks, to the screen (about 3 minutes)
 #   bench.sh changes DIR  whether a size stays right in a real window (100 seconds)
 #   bench.sh one DIR PRODUCT ssd|hdd SET KIND SECONDS   a single measurement
+#   bench.sh fetch DIR    get the other extensions, next to this repository or in $EXTENSIONS
 #   bench.sh check DIR    compare the simulated drive with what it should do
 # REPEATS=1 makes "run" shorter. SEED=... gives "setup" other folders,
 # SUITE=noble or resolute another Nautilus: 46 or 50.
@@ -12,7 +13,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/products.sh"
 if [ "$(id -u)" != 0 ] || [ $# -lt 2 ]; then
-    sed -n '2,10s/^# \?//p' "$0"
+    sed -n '2,11s/^# \?//p' "$0"
     exit 1
 fi
 command=$1
@@ -41,7 +42,7 @@ setup() {
     mount -t proc proc "$ROOT/proc"
     trap 'umount "$ROOT/proc"' EXIT
     DEBIAN_FRONTEND=noninteractive chroot "$ROOT" apt-get install -y --no-install-recommends \
-        nautilus python3-nautilus xvfb xauth dbus dbus-x11 at-spi2-core xdotool imagemagick \
+        nautilus python3-nautilus gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth dbus dbus-x11 at-spi2-core xdotool imagemagick \
         adwaita-icon-theme gsettings-desktop-schemas dconf-gsettings-backend \
         fonts-dejavu-core libglib2.0-bin samba gvfs-backends gvfs-fuse >> "$WORK/setup.log" 2>&1
     chroot "$ROOT" useradd -m -u 1000 tester 2> /dev/null || true
@@ -58,6 +59,16 @@ setup() {
     umount "$WORK/mnt"
     cp --sparse=always "$WORK/hdd.img" "$WORK/ssd.img"
     echo "ready"
+}
+
+fetch() {
+    local name
+    for name in $PRODUCTS; do
+        product "$name"
+        if [ -z "$REPO" ] || [ -e "$EXTENSIONS/$name" ]; then continue; fi
+        git clone -q "https://github.com/$REPO" "$EXTENSIONS/$name" &&
+            git -C "$EXTENSIONS/$name" checkout -q "$COMMIT" && echo "$name $COMMIT"
+    done
 }
 
 loop() {   # loop FILE: prints the device
@@ -96,7 +107,8 @@ up() {
         for home in probe plain; do
             local dir=$ROOT/tmp/home/$name-$home
             mkdir -p "$dir/.local/share/nautilus-python/extensions" "$dir/.config"
-            [ -z "$FILE" ] || cp "$FILE" "$dir/.local/share/nautilus-python/extensions/"
+            # shellcheck disable=SC2086   # these are several
+            [ -z "$FILES" ] || cp -rL $FILES "$dir/.local/share/nautilus-python/extensions/" || exit
             [ -z "$MARKER" ] || touch "$dir/$MARKER"
         done
         cp "$HERE/probe.py" "$ROOT/tmp/home/$name-probe/.local/share/nautilus-python/extensions/"
@@ -149,12 +161,22 @@ go() {   # go PRODUCT DISK SET KIND SECONDS
              --time_based --rw=randread --bs=4k --output-format=terse --terse-version=3 |
              awk -F';' -v p="$1 $2 $3 busy" '{print p " other=" $8}') &
     fi
+    if [ "$4" = reopen ]; then
+        (for _ in $(seq 900); do [ -e "$ROOT/tmp/run$next/ended" ] && break; sleep 0.1; done
+         echo 3 > /proc/sys/vm/drop_caches) &
+    fi
     session "$1" "$2" "$3" "$4" "$5" "$folder" "$count"
     [ "$4" = busy ] && wait $!
     if [ "$4" = full ] && [ "$3" != files ] &&
         [ -e "$ROOT/tmp/run$number/out.texts" ]; then
-        python3 "$HERE/table.py" --sizes "$WORK/truth.json" "$3" \
-            "$ROOT/tmp/run$number/out.texts" | sed "s/^/$1 $2 $3 sizes /"
+        local truth=$WORK/truth.json how=-sB1
+        if [ $MEANS != files ]; then
+            truth=$WORK/truth-$MEANS-$3
+            [ $MEANS = du ] && how=-sb
+            [ -e "$truth" ] || du $how "$ROOT/disk/$3"/* > "$truth"
+        fi
+        python3 "$HERE/table.py" --sizes "$truth" "$3" "$ROOT/tmp/run$number/out.texts" "$MB" |
+            sed "s/^/$1 $2 $3 sizes /"
     fi
 }
 
@@ -163,7 +185,8 @@ run() {
     # shellcheck disable=SC2016
     echo "# $(date -u +%F), Linux $(uname -r), $(nproc) processors," \
         "Nautilus $(chroot "$ROOT" dpkg-query -Wf '${Version}' nautilus), seed $(cat "$WORK/seed")"
-    for name in $PRODUCTS; do product "$name"; echo "# $name $(sha256sum < "$FILE" | cut -c1-16)"; done
+    # shellcheck disable=SC2086
+    for name in $PRODUCTS; do product "$name"; echo "# $name $(sha256sum < ${FILES%% *} | cut -c1-16)"; done
     # Once unmeasured, so that Python has compiled the extensions.
     for name in $PRODUCTS none; do go "$name" ssd files full 1; go "$name" ssd files cost 1; done > /dev/null
     for repeat in $(seq "${REPEATS:-3}"); do
@@ -207,10 +230,12 @@ shares() {
                 truncate -s 5000000 "$ROOT$folder/plain/file" "$ROOT$folder/withshare/file"
             fi
             mkdir -p "$ROOT$folder$point"
-            HANGFILE=$ROOT/tmp/run$((number + 1))/dead "$WORK/share" "$ROOT$folder$point" \
+            ASKED=$WORK/asked HANGFILE=$ROOT/tmp/run$((number + 1))/dead "$WORK/share" "$ROOT$folder$point" \
                 -oallow_other,subtype=sshfs,fsname=server:/x,attr_timeout=0,entry_timeout=0
             session "$p" - share $kind 0 "$folder" $count
             umount -l "$ROOT$folder$point"
+            sleep 1
+            echo "$p - share $kind server_was_asked=$(cat "$WORK/asked" && rm "$WORK/asked")"
         done
     done
 
@@ -253,10 +278,11 @@ check() {
 
 case $command in
 setup) setup ;;
+fetch) fetch ;;
 run) up; run | tee "$WORK/results.txt"; python3 "$HERE/table.py" "$WORK/results.txt" ;;
 shares) up; shares ;;
 check) up; check ;;
 changes) up; go folder-size-nautilus ssd live changes 0 ;;
 one) up; go "$1" "$2" "$3" "$4" "$5" ;;
-*) sed -n '2,10s/^# \?//p' "$0"; exit 1 ;;
+*) sed -n '2,11s/^# \?//p' "$0"; exit 1 ;;
 esac

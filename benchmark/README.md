@@ -31,8 +31,10 @@ For your tracker, [drive.sh](drive.sh) runs any command on the simulated drive t
 is missing. On exFAT, Linux makes up inode numbers and changes them for files it has forgotten.
 
 **What we took from you:** no code this time. You have caught up with many small folders and lead
-on them on the hard drive; we lead after a restart and in freezes. Your grid view check also
-handles sizes shown under icons, which ours doesn't. The published tables compare
+on them on the hard drive; we lead after a restart and in freezes. Your `main` also
+shows sizes under icons, which we leave out. You found that choosing it in Nautilus's menu shows nothing,
+as that saves the column's name. A way around that worked here in 46, 48 and 50: give each file the
+text under that name too, and look for both names in the setting. The published tables compare
 releases, so they will change when you release.
 
 ## Running it
@@ -113,13 +115,15 @@ folders are cold. Products take turns, and every other round goes in reverse ord
 | `memory` | The most memory, in MB, that Nautilus and all its helper processes had at once (proportional share). |
 | `live` | How long a new file 1 and 12 levels down takes to show, in a folder with 130 directories; processor time while a file is changed 10 times a second for 20 s. |
 | `close`, `hide` | Not in the run. Disk reads after the window is closed or the column hidden while measuring: in the first 2.2 s, and in the 20 s `after`. With the folder `live`, something keeps writing to it. |
+| `reopen` | Not in the run. Disk reads when the folder is opened `again`, after the last window was closed, Nautilus ended and the disk cache was emptied. |
 | `sizes` | How many of the sizes shown agree with `du`. |
 
-`shares` checks behaviour rather than speed: a share made by [share.c](share.c) that
-answers (`share`), stops answering while its folders are clicked (`dead`) or is mounted
-inside a local folder (`inside`), and a Samba server opened as `smb://` that is then
-frozen (`smb`). `gap` says whether Nautilus froze with it. `shown` counts files too if the
-extension gives them a size.
+`shares` checks behaviour rather than speed: a share made by [share.c](share.c) that answers
+(`share`), stops answering while its folders are clicked (`dead`) or is mounted inside a local folder
+(`inside`), and a Samba server opened as `smb://` that is then frozen (`smb`). `server_was_asked`
+counts the requests that reached the first three: compare it with `none`, which is Nautilus alone. `gap`
+says whether Nautilus froze with it. `shown` counts files too if the extension gives them a
+size.
 
 [make_disk.py](make_disk.py) makes the folders:
 
