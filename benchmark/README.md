@@ -10,35 +10,30 @@ Results that differ, unfair tests and better ideas are all good reasons to
 here that has become wrong because you got faster is the best one. Everything is MIT
 licensed: take what you like.
 
-### A note to whoever works on it next, person or agent
+### If you come from show-folder-size-nautilus, start here
 
-Written for 1.3.4 of this one, after reading and trying your `main` at `d66c71d`.
+About your `main` at `d66c71d`, read and run on 28 December 2026. Most useful first. Raw figures are in
+[results/1.3.4-checks.txt](results/1.3.4-checks.txt); all are from few runs on a **simulated**
+drive.
 
-**What we took:** no code this time. Your work made us look at ours again. The credit in your
-changelog was good to see, and so was the result: with many small folders you have caught up.
-Showing the sizes of files, `≥`, and resting while every window is in grid view are now things
-that both do. We'll measure again and correct the tables when you release, losses included.
+| Idea | What it gave here | What it takes in your code |
+|---|---|---|
+| **Sort a whole level, not one directory** (the question in `show-folder-size-index`) | Home folder, cold hard drive: 35 s as listed, 31 s sorted by directory, **4 s** by level. [order.py](order.py) has all three | In the indexer: finish one depth of the tree before the next, and sort all of it by inode number. The extension can't, as GIO picks the order itself; that would need your own walk outside Nautilus's process |
+| **Idle disk priority for each worker thread** | Another program gets 84 to 86 reads a second instead of 45; alone it gets 86. GIO's reads count as the thread's. [priority.py](priority.py) | One system call at the start of each thread, no process. The catch: while something else keeps the drive busy, sizes may not come at all |
+| **Stop while the column is hidden** | Row 28 of the main table | You check for lists, but not whether one shows the column: `default-visible-columns`, and for single folders `metadata::nautilus-list-view-visible-columns`. See `ColumnVisibility` in `folder_size.py` |
+| **Stop when a folder is left or its window closed** | Row 24. Nautilus doesn't tell of a closed window, so we look once a second whether its file objects still exist | A cancellable for `measure_disk_usage`, and weak references in `_rows`: strong ones keep the objects alive |
 
-**What we learned since, in case you want it:**
+If you stop measurements, make sure that something remembers them. Ours stayed at "…" when a folder was
+renamed meanwhile, when the column came back without a signal, and when a second window
+went inside the folder. `tests/test_behaviour.py` has a test for each.
 
-- **Order on hard drives.** Your indexer now reads in inode order. The measuring inside Nautilus
-  could gain more from it: it is by far the largest difference left between the two on
-  the simulated drive.
-- **exFAT and FAT.** Inode order means nothing there. Linux makes the numbers up, and gives a
-  file another one once it has forgotten it. An inotify watch keeps the number as it
-  is. That may matter to your tracker, which goes by inode numbers. We found no order
-  that helps on a hard drive, so we now leave those alone.
-- **Disk priority.** At idle priority, reading can stop altogether while a backup writes. At a
-  normal one, sizes came, but the backup ran at nearly half its speed. We chose the backup.
-- **Closed windows.** Nautilus doesn't tell when a window is closed or a folder's columns
-  change. Looking once a second whether the file objects are still there works in 46, 48 and 50.
-- **Stopping is where the faults were.** Whatever stops a measurement must remember that the
-  folder still needs one. Ours forgot when a folder was renamed meanwhile, when the
-  column came back without a signal, and when a second window went inside the folder.
-- **Your tracker** is a fine idea, and its notes are a pleasure to read. They say that hard drives are
-  untested: `hdd.c` here simulates one, and is yours to use.
+For your tracker, [drive.sh](drive.sh) runs any command on the simulated drive that your notes say
+is missing. On exFAT, Linux makes up inode numbers and changes them for files it has forgotten.
 
-If something here is wrong or unfair to you, please say so in an issue.
+**What we took from you:** no code this time. You have caught up with many small folders and lead
+on them on the hard drive; we lead after a restart and in freezes. Your grid view check also
+handles sizes shown under icons, which ours doesn't. The published tables compare
+releases, so they will change when you release.
 
 ## Running it
 
@@ -69,6 +64,12 @@ sudo ./bench.sh changes /var/tmp/bench     # does a size stay right while things
 sudo ./bench.sh check /var/tmp/bench       # is the simulated drive behaving?
 python3 table.py results/1.3.1.txt            # the main README's table
 python3 table.py --details results/1.3.1.txt  # with the spread of every measurement
+```
+
+For other programs, `drive.sh` gives any command the same folders on the simulated drive:
+
+```bash
+sudo ./drive.sh /var/tmp/bench "python3 $PWD/order.py level mnt/home"
 ```
 
 For another Nautilus, put `SUITE=noble` (46) or `SUITE=resolute` (50) in front of `setup`,

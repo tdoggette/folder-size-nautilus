@@ -122,6 +122,7 @@ def extension(request, monkeypatch, scans, tmp_path_factory):
     monkeypatch.setattr(FakeVisibility, "showing", True)
     monkeypatch.setattr(fs, "MIN_INTERVAL", 0.1)
     monkeypatch.setattr(fs, "COST_FACTOR", 0)
+    monkeypatch.setattr(fs, "SPINNING_FACTOR", 0)
     monkeypatch.setattr(fs, "ECHO_TIME", 0.3)
     monkeypatch.setattr(fs, "TOGETHER", 0.05)
     monkeypatch.setattr(fs, "LOOK_TIME", 0.05, raising=False)

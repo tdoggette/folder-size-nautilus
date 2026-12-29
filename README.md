@@ -3,9 +3,12 @@
 Adds a **Total Size** column to Nautilus (GNOME Files), showing the size of everything
 inside each folder.
 
+Working on [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus)?
+[What you can use from here](benchmark/README.md#if-you-come-from-show-folder-size-nautilus-start-here).
+
 ## Install
 
-On any distribution with Nautilus 43 or later:
+On any distribution with Nautilus 43 or later (tried on 46, 48 and 50):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main/install.sh | sh
@@ -31,12 +34,12 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 ## What it does
 
 - Sorts by real size, folders and files together.
-- Updates by itself when something changes, however deep inside, and shows the last
+- Updates by itself when something changes, however deep inside, within the limits below, and shows the last
   known size at once after a restart.
 - Works only while the column is visible, at low priority, and stops when you leave the
   folder, close the window or hide the column.
 - Goes easy on hard drives: it reads in about the order in which things are stored, to
-  keep the drive from jumping back and forth.
+  keep the drive from jumping back and forth. That was tried on a simulated drive only.
 - Measures network shares too, whether mounted (NFS, SMB, sshfs) or opened in Nautilus
   (`smb://`, `sftp://`). Only separate processes touch them, one per share, so a server
   that stops answering doesn't freeze Nautilus.
@@ -67,7 +70,8 @@ are not.
   `—`: these formats don't tell where on the disk things are, so the drive would have to
   jump for every folder inside. On SSDs, memory cards and USB sticks they are measured. Some
   USB cases make an SSD look like a hard drive. Then it is treated like one.
-- **Busy hard drives.** Other programs get the disk first. While one keeps it busy without a
+- **Busy hard drives.** Other programs get the disk first, if your system's disk scheduler goes by
+  priorities. While one keeps it busy without a
   pause, such as a backup, new sizes may not show until that is done.
 - **Several windows.** Measuring stops soon after a window is closed or the column is hidden.
   But if one window is in grid view and another shows a list, the folders in
@@ -94,7 +98,9 @@ column: packages, updates, settings, indexing and KDE. This one is only the colu
 is its version 1.2.0 next to version 1.3.1 of this one. Since then only 1.3.2 to
 1.3.4 have come out. They fix sizes of renamed folders in Nautilus 50, sizes with several
 windows open, and measuring for closed windows. 1.3.4 also spares hard drives more,
-which can make it slower there. The times were not taken again.
+which makes it slower there: row 12 took about 2.2 s in two runs, so that one is now behind.
+Their development version has caught up with many small folders and does rows 2 and 6 of the
+features too. The tables will be redone when it is released.
 
 ### Features
 
@@ -135,7 +141,7 @@ which can make it slower there. The times were not taken again.
 
 ### Performance
 
-Each number is the middle one of 3 runs in Nautilus 48.0. This one is ahead on 20 rows,
+Each number is the middle one of 3 runs in Nautilus 48.0. 1.3.1 of this one is ahead on 20 rows,
 level on 2 and behind on 8: 1, 6, 15, 16, 25, 27, 29 and 30. Differences of less than about
 0.1 s mean little, as the runs vary by that much. All sizes shown were right in both.
 
@@ -216,8 +222,9 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
   Nautilus is idle, which starves threads unless something wakes Nautilus all the time.
   The helper is the same file, run by itself.
 - **Order.** The helper goes through each level of a folder in order of inode number,
-  which is roughly how a hard drive stores them. `du` goes directory by directory and
-  needs several times as long for a folder that has grown over the years.
+  which is roughly how a hard drive stores them. Going directory
+  by directory, as `du` does, took 31 to 35 s on the simulated drive for a folder that has
+  grown over the years, and this took 4 s.
 - **Small folders first.** A quick look at every folder finishes the small ones. The rest
   is shared out in small pieces between up to 4 processes, as one folder often holds
   most of the files.
@@ -235,7 +242,8 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
 - **No exFAT or FAT on hard drives.** Linux makes up the inode numbers there, so they say nothing
   about the order on the disk. In a test with 2,000 folders on a simulated drive, no order was
   faster than another, nor were 4 or 8 processes. USB sticks claim to be spinning
-  too, but also to be removable, which USB hard drives normally don't.
+  too, but also to be removable, which USB hard drives
+  normally don't. That wasn't tried on real ones.
 - **Dead shares.** A process waiting for one often can't be killed, so nothing more is
   started on that share until it ends. A share inside a local folder is never touched.
 - **What changed meanwhile.** Watches can only be set once a folder's directories are
@@ -254,5 +262,6 @@ simulated hard drive. No physical hard drive, NFS server or `sftp://` share has 
   window, and the other windows keep theirs. But every list view holds a reference to the
   extension's column for as long as it exists, so the extension counts those. If a future
   Nautilus holds them differently, `bench.sh changes` shows it.
-- **No GTK access.** Only the public extension API is used, so changes to Nautilus's
+- **No GTK access.** Apart from counting who holds the column, only the public extension API is
+  used, so changes to Nautilus's
   widgets can't break it.

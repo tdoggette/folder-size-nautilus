@@ -1,5 +1,7 @@
 # folder-size-nautilus
 
+If you work on show-folder-size-nautilus, start at "If you come from" in `benchmark/README.md`.
+
 A Nautilus extension that adds one column, Total Size. `README.md` says what it does and its
 limits. Its "Development" section says why the code is as it is: read that before changing
 `folder_size.py`.
