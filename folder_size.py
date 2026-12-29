@@ -1244,9 +1244,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         elif self._is_open(entry):
             beside = [other for other in self._entries.values()
                       if other.parent == entry.parent and other is not entry]
-            if not any(other.files() for other in beside) and any(
-                    self._mounts.is_local(other.real) and os.path.lexists(other.real)
-                    for other in beside):
+            if not any(other.files() for other in beside) and any(map(self._is_there, beside)):
                 return False   # Nautilus let go of those, so no window shows them or this
         return (self._visibility.showing_in(entry.parent)
                 or bool(entry.shown_in) and self._visibility.showing_in(entry.shown_in))
@@ -1432,7 +1430,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     def _is_there(self, entry):
         """Whether the same local folder still has this path."""
-        if self._mounts.locate(entry.path) != entry.real:   # it may lead to a share now
+        if (self._mounts.locate(entry.path) != entry.real   # it may lead to a share now
+                or not self._mounts.is_local(entry.real)):
             return False
         try:
             info = os.lstat(entry.real)

@@ -753,6 +753,30 @@ def test_link_to_a_share_in_place_of_a_renamed_parent(extension, share, tmp_path
     assert not [path for path in touched if path.startswith(inside)]
 
 
+def test_link_to_a_share_in_place_of_the_parent_of_the_open_folder(extension, share, tmp_path,
+                                                                    monkeypatch, held_up):
+    for name in "abc":
+        make(tmp_path / "top" / name / "x", 1000)
+        make(share / name / "x", 1000)
+    files = [show(extension, tmp_path / "top" / name) for name in "abc"]
+    extension.get_background_items(FakeFile(tmp_path / "top"))
+    assert run_until(lambda: extension._scanner._disks["disk"].jobs)
+    (tmp_path / "top").rename(tmp_path / "other")
+    (tmp_path / "top").symlink_to(share)
+    run_for(fs.Mounts.TTL + 0.1)
+    touched = []
+    for name in ("lstat", "stat"):
+        real = getattr(os, name)
+        monkeypatch.setattr(os, name, lambda path, *args, _real=real, **options: (
+            touched.append(str(path)), _real(path, *args, **options))[1])
+    monkeypatch.setattr(os.path, "lexists", lambda path: touched.append(str(path)) or True)
+    del files[1:]
+    extension.get_background_items(FakeFile(tmp_path / "top/a"))
+    run_for(0.5)
+    inside = (str(tmp_path / "top") + "/", str(share) + "/")
+    assert files and not [path for path in touched if path.startswith(inside)]
+
+
 def test_parent_renamed_while_some_are_measured(extension, tmp_path, monkeypatch):
     monkeypatch.setattr(fs, "MAX_BATCH", 1)
     monkeypatch.setattr(fs, "MAX_JOBS", 1)
