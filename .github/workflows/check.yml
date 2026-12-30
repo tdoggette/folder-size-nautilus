@@ -1,5 +1,9 @@
 name: check
-on: [push, pull_request]
+on:
+  push:
+    branches: ["**"]  # Tags are checked by release.yml.
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:

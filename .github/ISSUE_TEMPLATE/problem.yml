@@ -1,0 +1,32 @@
+name: Something is wrong
+description: A size that is wrong or missing, a freeze, or a problem with installing
+body:
+  - type: markdown
+    attributes:
+      value: Some things are known and on purpose. They are listed under [Limits](https://github.com/tdoggette/folder-size-nautilus#limits).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: What this command prints. Please add which distribution you use.
+      value: |
+        nautilus --version; grep -m1 __version__ ~/.local/share/nautilus-python/extensions/folder_size.py
+    validations:
+      required: true
+  - type: input
+    id: disk
+    attributes:
+      label: Where is the folder?
+      placeholder: SSD, hard drive, USB drive, network drive...
+  - type: textarea
+    id: errors
+    attributes:
+      label: Errors
+      description: Run `nautilus -q`, then start `nautilus` from a terminal, and paste what it prints.
+      render: text

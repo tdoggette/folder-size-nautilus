@@ -1,0 +1,24 @@
+# Pushing a tag such as v1.3.6 checks that commit and publishes it as a release.
+# install.sh downloads folder_size.py from the latest release.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: make --silent notes VERSION="${TAG#v}" > "$RUNNER_TEMP/notes.md"
+      - run: gh release create "$TAG" folder_size.py install.sh --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
