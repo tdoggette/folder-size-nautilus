@@ -12,7 +12,7 @@ import sys
 from collections import defaultdict
 
 NONE = "none"
-NEVER = float("inf")
+NEVER = UNFINISHED = float("inf")
 
 
 def read(path):
@@ -24,9 +24,10 @@ def read(path):
             if not match or line.startswith("#"):
                 continue
             product, disk, name, kind, rest = match.groups()
-            if rest.startswith("{"):
-                data = json.loads(rest)
-                found = {**data["t"], "gap": data["gap"]}
+            if rest.startswith("{") or not rest:   # nothing: Nautilus was stuck
+                # What a run didn't get to counts as longer than all others.
+                data = json.loads(rest or '{"t": {}, "gap": Infinity}')
+                found = {"first": UNFINISHED, "all": UNFINISHED, **data["t"], "gap": data["gap"]}
                 found.pop("v", None)
             else:
                 where = re.match(r"(shallow|deep) ", rest)
@@ -111,6 +112,9 @@ def table(values):
                 cells.append("not measured")
                 continue
             value = median(key, product)
+            if value == UNFINISHED and key[1] != "live":
+                cells.append("not finished")
+                continue
             cells.append(form(max(0, value - median(base, NONE)) if base else value))
         print(f"| {index} | {disk.upper()} | {what} |", " | ".join(cells), "|")
 

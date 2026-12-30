@@ -20,44 +20,45 @@ read before.
 
 ### In Nautilus 48
 
-| | Disk | | This one | show-folder-size-nautilus | foldersize | nautilus-folder-size | nautilus-all-folder-size-calculation |
-|---|---|---|---|---|---|---|---|
-| 1 | SSD | Home folder: first size | 0.20 s | 0.17 s | 0.18 s | 0.21 s | 0.84 s |
-| 2 | SSD | Home folder: all sizes | 0.49 s | 0.63 s | 0.67 s | 0.62 s | 0.84 s |
-| 3 | SSD | 2,000 small folders: first size | 1.37 s | 2.06 s | 1.64 s | 1.22 s | 1.37 s |
-| 4 | SSD | 2,000 small folders: all sizes | 1.52 s | 2.06 s | 2.87 s | 8.45 s | 1.37 s |
-| 5 | SSD | 8 folders of 25,000 files: first size | 0.29 s | 0.34 s | 0.42 s | 0.35 s | 1.26 s |
-| 6 | SSD | 8 folders of 25,000 files: all sizes | 0.54 s | 0.50 s | 0.49 s | 0.48 s | 1.26 s |
-| 7 | HDD | Home folder: first size | 0.62 s | 0.32 s | 0.37 s | 0.37 s | 29.3 s |
-| 8 | HDD | Home folder: all sizes | 4.64 s | 27.3 s | 27.0 s | 27.3 s | 29.3 s |
-| 9 | HDD | 2,000 small folders: first size | 2.02 s | 1.96 s | 2.14 s | 1.92 s | 3.72 s |
-| 10 | HDD | 2,000 small folders: all sizes | 2.73 s | 3.19 s | 4.67 s | 9.32 s | 3.72 s |
-| 11 | HDD | 8 folders of 25,000 files: first size | 0.82 s | 1.00 s | 1.42 s | 0.99 s | 2.06 s |
-| 12 | HDD | 8 folders of 25,000 files: all sizes | 1.87 s | 1.36 s | 1.78 s | 1.36 s | 2.06 s |
-| 13 | SSD | Home folder: all, after restarting Nautilus | 0.17 s | 0.17 s | 0.30 s | 0.28 s | 0.35 s |
-| 14 | SSD | 2,000 small folders: all, after restarting Nautilus | 1.11 s | 2.33 s | 3.20 s | not measured | 1.06 s |
-| 15 | SSD | 8 folders of 25,000 files: all, after restarting Nautilus | 0.17 s | 0.16 s | 0.30 s | 0.22 s | 0.59 s |
-| 16 | SSD | Home folder: all sizes while every processor core is busy | 2.03 s | 1.04 s | 1.01 s | 1.28 s | 1.52 s |
-| 17 | SSD | Home folder: longest freeze (alone: 0.05 s) | 0.04 s | 0.04 s | 0.05 s | 0.04 s | 0.69 s |
-| 18 | SSD | 2,000 small folders: longest freeze (alone: 0.16 s) | 0.18 s | 0.53 s | 0.45 s | 0.17 s | 0.20 s |
-| 19 | SSD | 8 folders of 25,000 files: longest freeze (alone: 0.05 s) | 0.04 s | 0.04 s | 0.04 s | 0.05 s | 1.06 s |
-| 20 | SSD | Time for a change 1 level down to show | 0.05 s | 1.04 s | never | never | never |
-| 21 | SSD | Time for a change 12 levels down to show | 0.04 s | never | never | never | never |
-| 22 | SSD | Home folder: reads per second left for another program (alone: 42,949) | 44,321 | 43,837 | 44,179 | 43,642 | 42,542 |
-| 23 | HDD | Home folder: reads per second left for another program (alone: 89) | 89 | 3 | 3 | 3 | 44 |
-| 24 | HDD | Disk reads in the 6 s after leaving the home folder | 0 | 1,191 | 1,187 | 1,183 | 1,221 |
-| 25 | SSD | Home folder: processor time added | 0.68 s | 0.36 s | 0.52 s | 0.41 s | 0.45 s |
-| 26 | SSD | 2,000 small folders: processor time added | 0.72 s | 1.47 s | 1.61 s | 9.16 s | 0.20 s |
-| 27 | SSD | 8 folders of 25,000 files: processor time added | 1.47 s | 0.80 s | 1.11 s | 0.84 s | 1.01 s |
-| 28 | SSD | 2,000 small folders, column hidden: processor time added | 0.14 s | 1.33 s | 1.35 s | 6.72 s | 0.18 s |
-| 29 | SSD | A file inside changing 10 times a second for 20 s: processor time added | 0.20 s | 0.00 s | 0.01 s | 0.00 s | 0.00 s |
-| 30 | SSD | Home folder: most memory added, helper processes included | 31 MB | 20 MB | 20 MB | 19 MB | 19 MB |
+| | Disk | | This one | show-folder-size-nautilus | foldersize | nautilus-folder-size | nautilus-all-folder-size-calculation | nautilus-foldersize |
+|---|---|---|---|---|---|---|---|---|
+| 1 | SSD | Home folder: first size | 0.20 s | 0.17 s | 0.18 s | 0.21 s | 0.84 s | 1.63 s |
+| 2 | SSD | Home folder: all sizes | 0.49 s | 0.63 s | 0.67 s | 0.62 s | 0.84 s | not finished |
+| 3 | SSD | 2,000 small folders: first size | 1.37 s | 2.06 s | 1.64 s | 1.22 s | 1.37 s | 9.18 s |
+| 4 | SSD | 2,000 small folders: all sizes | 1.52 s | 2.06 s | 2.87 s | 8.45 s | 1.37 s | not finished |
+| 5 | SSD | 8 folders of 25,000 files: first size | 0.29 s | 0.34 s | 0.42 s | 0.35 s | 1.26 s | 1.80 s |
+| 6 | SSD | 8 folders of 25,000 files: all sizes | 0.54 s | 0.50 s | 0.49 s | 0.48 s | 1.26 s | 3.35 s |
+| 7 | HDD | Home folder: first size | 0.62 s | 0.32 s | 0.37 s | 0.37 s | 29.3 s | 1.95 s |
+| 8 | HDD | Home folder: all sizes | 4.64 s | 27.3 s | 27.0 s | 27.3 s | 29.3 s | 32.3 s |
+| 9 | HDD | 2,000 small folders: first size | 2.02 s | 1.96 s | 2.14 s | 1.92 s | 3.72 s | 8.52 s |
+| 10 | HDD | 2,000 small folders: all sizes | 2.73 s | 3.19 s | 4.67 s | 9.32 s | 3.72 s | not finished |
+| 11 | HDD | 8 folders of 25,000 files: first size | 0.82 s | 1.00 s | 1.42 s | 0.99 s | 2.06 s | 2.23 s |
+| 12 | HDD | 8 folders of 25,000 files: all sizes | 1.87 s | 1.36 s | 1.78 s | 1.36 s | 2.06 s | 4.87 s |
+| 13 | SSD | Home folder: all, after restarting Nautilus | 0.17 s | 0.17 s | 0.30 s | 0.28 s | 0.35 s | not finished |
+| 14 | SSD | 2,000 small folders: all, after restarting Nautilus | 1.11 s | 2.33 s | 3.20 s | not finished | 1.06 s | not finished |
+| 15 | SSD | 8 folders of 25,000 files: all, after restarting Nautilus | 0.17 s | 0.16 s | 0.30 s | 0.22 s | 0.59 s | 5.08 s |
+| 16 | SSD | Home folder: all sizes while every processor core is busy | 2.03 s | 1.04 s | 1.01 s | 1.28 s | 1.52 s | not finished |
+| 17 | SSD | Home folder: longest freeze (alone: 0.05 s) | 0.04 s | 0.04 s | 0.05 s | 0.04 s | 0.69 s | 0.34 s |
+| 18 | SSD | 2,000 small folders: longest freeze (alone: 0.16 s) | 0.18 s | 0.53 s | 0.45 s | 0.17 s | 0.20 s | 6.26 s |
+| 19 | SSD | 8 folders of 25,000 files: longest freeze (alone: 0.05 s) | 0.04 s | 0.04 s | 0.04 s | 0.05 s | 1.06 s | 0.34 s |
+| 20 | SSD | Time for a change 1 level down to show | 0.05 s | 1.04 s | never | never | never | never |
+| 21 | SSD | Time for a change 12 levels down to show | 0.04 s | never | never | never | never | never |
+| 22 | SSD | Home folder: reads per second left for another program (alone: 42,949) | 44,321 | 43,837 | 44,179 | 43,642 | 42,542 | 40,106 |
+| 23 | HDD | Home folder: reads per second left for another program (alone: 89) | 89 | 3 | 3 | 3 | 44 | 77 |
+| 24 | HDD | Disk reads in the 6 s after leaving the home folder | 0 | 1,191 | 1,187 | 1,183 | 1,221 | 0 |
+| 25 | SSD | Home folder: processor time added | 0.68 s | 0.36 s | 0.52 s | 0.41 s | 0.45 s | 10.93 s |
+| 26 | SSD | 2,000 small folders: processor time added | 0.72 s | 1.47 s | 1.61 s | 9.16 s | 0.20 s | 5.66 s |
+| 27 | SSD | 8 folders of 25,000 files: processor time added | 1.47 s | 0.80 s | 1.11 s | 0.84 s | 1.01 s | 7.96 s |
+| 28 | SSD | 2,000 small folders, column hidden: processor time added | 0.14 s | 1.33 s | 1.35 s | 6.72 s | 0.18 s | 1.87 s |
+| 29 | SSD | A file inside changing 10 times a second for 20 s: processor time added | 0.20 s | 0.00 s | 0.01 s | 0.00 s | 0.00 s | 1.02 s |
+| 30 | SSD | Home folder: most memory added, helper processes included | 31 MB | 20 MB | 20 MB | 19 MB | 19 MB | 23 MB |
 
 Next to show-folder-size-nautilus, this one is ahead on 16 rows, level on 3 (13, 17 and 19) and behind on 11: 1, 6, 7, 9, 12,
 15, 16, 25, 27, 29 and 30. In rows 1, 6, 9 and 15 the difference is too small to mean anything.
 
-nautilus-foldersize isn't here because it jammed Nautilus 48.0 in our test: a processor core was busy all the time and
-no size showed ([what came out](benchmark/results/1.3.5-shares.txt), at the end). Its author only says that it was tried in 46 and 50. nautilus-extensions-pack doesn't load there.
+nautilus-foldersize names 46 and 50 as the versions it is made for, and does much better in 50. In 48 it varied from run to
+run: all sizes in the home folder came once within the 6 s of row 2 and twice not, and one of the three times with 2,000 folders on
+the SSD nothing showed. It was measured after the others, on the same disks. nautilus-extensions-pack doesn't load in 48.
 
 ### In Nautilus 50
 
@@ -66,17 +67,17 @@ no size showed ([what came out](benchmark/results/1.3.5-shares.txt), at the end)
 | 1 | SSD | Home folder: first size | 0.23 s | 0.18 s | 0.38 s | 0.48 s |
 | 2 | SSD | Home folder: all sizes | 0.48 s | 0.63 s | 1.76 s | 1.12 s |
 | 3 | SSD | 2,000 small folders: first size | 1.28 s | 1.94 s | 1.19 s | 1.08 s |
-| 4 | SSD | 2,000 small folders: all sizes | 1.44 s | 1.94 s | not measured | 1.08 s |
+| 4 | SSD | 2,000 small folders: all sizes | 1.44 s | 1.94 s | not finished | 1.08 s |
 | 5 | SSD | 8 folders of 25,000 files: first size | 0.26 s | 0.31 s | 0.67 s | 0.47 s |
 | 6 | SSD | 8 folders of 25,000 files: all sizes | 0.55 s | 0.47 s | 1.51 s | 1.53 s |
 | 7 | HDD | Home folder: first size | 0.49 s | 0.53 s | 0.51 s | 0.79 s |
 | 8 | HDD | Home folder: all sizes | 3.93 s | 27.5 s | 30.8 s | 8.10 s |
 | 9 | HDD | 2,000 small folders: first size | 17.3 s | 17.1 s | 17.2 s | 10.0 s |
-| 10 | HDD | 2,000 small folders: all sizes | 17.6 s | 19.3 s | not measured | 10.0 s |
+| 10 | HDD | 2,000 small folders: all sizes | 17.6 s | 19.3 s | not finished | 10.0 s |
 | 11 | HDD | 8 folders of 25,000 files: first size | 0.87 s | 0.97 s | 1.14 s | 0.78 s |
 | 12 | HDD | 8 folders of 25,000 files: all sizes | 2.04 s | 1.30 s | 2.22 s | 2.32 s |
 | 13 | SSD | Home folder: all, after restarting Nautilus | 0.14 s | 0.16 s | 1.53 s | 0.46 s |
-| 14 | SSD | 2,000 small folders: all, after restarting Nautilus | 0.88 s | 2.12 s | not measured | 0.90 s |
+| 14 | SSD | 2,000 small folders: all, after restarting Nautilus | 0.88 s | 2.12 s | not finished | 0.90 s |
 | 15 | SSD | 8 folders of 25,000 files: all, after restarting Nautilus | 0.16 s | 0.14 s | 1.01 s | 0.86 s |
 | 16 | SSD | Home folder: all sizes while every processor core is busy | 1.98 s | 1.15 s | 1.88 s | 1.99 s |
 | 17 | SSD | Home folder: longest freeze (alone: 0.03 s) | 0.01 s | 0.01 s | 0.09 s | 0.03 s |
@@ -115,7 +116,8 @@ foldersize doesn't load in Nautilus 50. The other two of the first table do, but
   10, 14, 18, 26 and 28 are for a tenth of the work.
 - **nautilus-all-folder-size-calculation** measures inside Nautilus, which stands still meanwhile. On the hard drive
   that took about 29 s, and Nautilus had to be killed after rows 23 and 24. The rows for freezes are on the SSD.
-- **"Not measured" in rows 4, 10 and 14:** not finished when the test ended: after 12 s in row 4, 40 s in row 10, and 5 s in row 14.
+- **"Not finished":** in most of the runs, not all sizes had shown when the test ended: after 6 s in row 2, 12 s in rows 4 and 16,
+  40 s in row 10, and 5 s in rows 13 and 14. They do show later. A run that didn't finish counts as slower than all that did.
 - **Rows 9 and 10 in Nautilus 50:** Nautilus itself needs those 17 s. It first counts the items in all 2,000 folders for its Size column,
   and only then asks extensions. nautilus-extensions-pack doesn't wait for all of that. With the counting turned off in
   Nautilus's preferences, this one took 1.7 s, on another
@@ -152,6 +154,7 @@ How often a small share was asked something in 5 seconds with its folder open, i
 | foldersize | 738 | 4 |
 | nautilus-folder-size | 780 | 4 |
 | nautilus-all-folder-size-calculation | 830 | 378 |
+| nautilus-foldersize | 478 | 4 |
 | *Nautilus 50 alone* | 77 | 3 |
 | **This one** | 77 | 3 |
 | show-folder-size-nautilus | 709 | 622 |

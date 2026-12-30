@@ -1,13 +1,13 @@
 # The Nautilus extensions that show folder sizes, as far as we know. To add one, add a case
 # here and its name to PRODUCTS. "bench.sh fetch" gets the versions named here: what one gets by
-# following the instructions of each project, on 29 December 2026.
+# following the instructions of each project, on 30 December 2026.
 # shellcheck shell=bash disable=SC2034
 
-# Those that work in Nautilus 48. nautilus-foldersize jams there. nautilus-extensions-pack needs 49 or
+# Those that load in Nautilus 48. nautilus-extensions-pack needs 49 or
 # later, and foldersize one before that. What to use in 50 is in README.md.
 PRODUCTS=${PRODUCTS:-"folder-size-nautilus show-folder-size-nautilus foldersize \
-nautilus-folder-size nautilus-all-folder-size-calculation"}
-ALL="$PRODUCTS nautilus-foldersize nautilus-extensions-pack"
+nautilus-folder-size nautilus-all-folder-size-calculation nautilus-foldersize"}
+ALL="$PRODUCTS nautilus-extensions-pack"
 EXTENSIONS=${EXTENSIONS:-$HERE/../..}   # the folder where fetch puts them
 
 # product NAME: sets

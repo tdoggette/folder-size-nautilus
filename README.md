@@ -130,7 +130,7 @@ following its own instructions, on 30 December 2026.
 |---|---|---|---|---|---|---|
 | **This one** | contents of the files | yes | updates by itself, at any depth | stops | left alone | 43 and later |
 | show-folder-size-nautilus | contents of the files | yes | updates by itself: one level deep, and at any depth in folders with up to 32 folders inside | carries on, to have the sizes ready | measured, but not `smb://` | 3.x to 51 |
-| nautilus-foldersize | space on the disk | no, by the text: 9 KiB comes after 1 GiB | when you reload | stops | left alone | 43 and later; it jammed 48 in our test |
+| nautilus-foldersize | space on the disk | no, by the text: 9 KiB comes after 1 GiB | when you reload | stops | left alone | 43 and later; slow and uneven in 48 in our test |
 | nautilus-extensions-pack | contents of the files, up to 2 seconds or 50,000 of them; then `>` | yes | when you reload, after 90 seconds | stops | not measured | 50 and 51 |
 | foldersize | contents, and a little for each folder | yes | after an hour, or with "recalculate" in the menu | carries on | measured, `smb://` too | up to 48 |
 | nautilus-folder-size | space on the disk | no, by the text | when you reload, after a minute, or with "recalculate" | carries on | measured, but not `smb://` | 43 and later |
@@ -154,18 +154,20 @@ No version of Nautilus runs all of them, so there are two groups; compare within
 | show-folder-size-nautilus | 0.6 s | 2.1 s | 27 s | 0.5 s | 3% | 1 s ¹ | 632 |
 | foldersize | 0.7 s | 2.9 s | 27 s | 0.5 s | 3% | not by itself | 260 |
 | nautilus-folder-size | 0.6 s | 8.5 s | 27 s | **0.2 s** | 3% | not by itself | 302 |
+| nautilus-foldersize ³ | over 6 s | over 12 s | 32 s | 6.3 s | 87% | not by itself | **none** |
 | nautilus-all-folder-size-calculation ² | 0.8 s | **1.4 s** | 29 s | 1.1 s | 49% | not by itself | 352 |
 | *Nautilus 50* | | | | *Nautilus alone: 0.2 s* | | | |
 | **This one** | **0.5 s** | 1.4 s | **4 s** | **0.2 s** | **100%** | **0.04 s** | **none** |
 | show-folder-size-nautilus | 0.6 s | 1.9 s | 28 s | 0.5 s | 4% | 1 s ¹ | 632 |
-| nautilus-foldersize | 1.8 s | about 2 minutes ³ | 31 s | **0.2 s** | 18% | not by itself | **none** |
-| nautilus-extensions-pack | 1.1 s | **1.1 s** ⁴ | 8 s ⁴ | **0.2 s** | 56% | not by itself | 80 |
+| nautilus-foldersize | 1.8 s | about 2 minutes ⁴ | 31 s | **0.2 s** | 18% | not by itself | **none** |
+| nautilus-extensions-pack | 1.1 s | **1.1 s** ⁵ | 8 s ⁵ | **0.2 s** | 56% | not by itself | 80 |
 
 ¹ One level down. In a folder with 130 folders inside, it didn't notice a change 12 levels down.
 <br>² It is quick because it leaves most out: none of the 22 sizes in the home folder was right. On the hard drive Nautilus
 stood still for all of the 29 s.
-<br>³ Reckoned: about 220 had shown after 12 s.
-<br>⁴ It only measures the rows on the screen, about 200, and stops after 2 seconds each. In the home folder on the
+<br>³ It is made for 46 and 50, and does much better in 50.
+<br>⁴ Reckoned: about 220 had shown after 12 s.
+<br>⁵ It only measures the rows on the screen, about 200, and stops after 2 seconds each. In the home folder on the
 hard drive 2 of the 22 sizes were cut off like that.
 
 All other sizes shown were right.

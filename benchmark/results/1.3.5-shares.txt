@@ -78,3 +78,20 @@ show-folder-size-nautilus - pub smb {"t": {}, "gap": 0.024, "shown": 0}
 nautilus-foldersize - pub smb {"t": {}, "gap": 0.083, "shown": 0}
 nautilus-extensions-pack - pub smb {"t": {}, "gap": 0.029, "shown": 0}
 none - pub smb {"t": {}, "gap": 0.027, "shown": 0}
+# Nautilus 48.0, nautilus-foldersize, measured after the others
+nautilus-foldersize - share share 
+nautilus-foldersize - share share server_was_asked=478
+nautilus-foldersize - share dead {"t": {}, "gap": 0.338, "shown": 0}
+nautilus-foldersize - share dead server_was_asked=478
+nautilus-foldersize - share inside {"/live/inside-28435/plain":"4.0\u00a0KiB","/live/inside-28435/withshare":"4.0\u00a0KiB"}
+nautilus-foldersize - share inside server_was_asked=4
+nautilus-foldersize - pub smb {"t": {}, "gap": 0.317, "shown": 0}
+# Nautilus 48.0, nautilus-foldersize before that, home folder on the SSD for 20 s and 6 s
+nautilus-foldersize ssd home cost cpu=310 reads=950
+nautilus-foldersize ssd home cost cpu=360 reads=950
+nautilus-foldersize ssd home full {"t": {"first": 1.333, "half": 3.864}, "gap": 0.484, "shown": 16}
+nautilus-foldersize ssd home again {"t": {"first": 4.297}, "gap": 1.993, "shown": 2}
+nautilus-foldersize ssd home sizes right=22 wrong=0
+nautilus-foldersize ssd home full {"t": {"first": 4.568}, "gap": 2.52, "shown": 2}
+nautilus-foldersize ssd home again {"t": {"first": 1.284, "half": 3.687}, "gap": 0.335, "shown": 14}
+nautilus-foldersize ssd home sizes right=22 wrong=0
