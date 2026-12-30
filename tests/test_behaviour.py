@@ -1335,7 +1335,8 @@ def test_a_share_mounted_while_waiting(extension, tmp_path, monkeypatch, endless
     monkeypatch.setattr(fs.Scanner, "_start", start)
     extension._scanner._start_all()
     assert run_until(lambda: file.shown == fs.NOT_MEASURED and idle(extension))
-    assert not endless
+    # The extension of an earlier test may still be measuring its own folder.
+    assert not [job for job in endless if any(e.path == file.path for e in job.entries.values())]
 
 
 def test_measured_again_after_a_link_led_elsewhere(extension, tmp_path, monkeypatch):
