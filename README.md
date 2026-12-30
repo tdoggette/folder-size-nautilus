@@ -67,7 +67,8 @@ are not.
   - On an SSD: 2 seconds if measuring took a tenth of a second, 20 seconds if it took 1 second, 2 minutes if it took 6 to 30
     seconds, and beyond that 4 times as long as it took.
   - On a hard drive 50 times as long as it took, to spare the drive: 50 seconds for 1 second, and an hour for
-    72 seconds or more. Only if measuring took over 15 minutes is it longer: 4 times as long as that. If other programs
+    72 seconds or more. Only if measuring took over 15 minutes is it longer: 4 times as long as that. So a very large folder that
+    keeps changing while you look at it can keep the drive busy for up to a fifth of the time. If other programs
     kept the drive busy meanwhile, that time counts too. The rest goes on while Nautilus is closed, until the drive
     is unplugged or the computer restarts.
   - ZFS doesn't tell which kind of drive it uses. If the computer has a hard drive, it is treated like one.
@@ -120,7 +121,7 @@ following its own instructions, on 30 December 2026.
 
 | | In short | Good if you want |
 |---|---|---|
-| **This one** (1.3.6; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that mostly keep themselves up to date, [within limits](#limits), without setting anything up |
+| **This one** (1.3.6; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
 | [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus) (1.2.0) | A column with a lot around it: packages, automatic updates, settings, measuring ahead of time, KDE | an installation without a terminal, updates with the system's, or sizes ready before you look |
 | [nautilus-foldersize](https://github.com/kodejeet/nautilus-extensions) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection, in grid view too |
 | [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) (1.1.0) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and a quick figure: it stops counting after 2 seconds, and the menu gives the exact size |
@@ -198,7 +199,8 @@ Nautilus asks without any extension. They are the price of showing sizes there. 
 `make check` needs `make`, `pytest`, `shellcheck` and the bindings. The tests use real
 folders and processes with a stand-in for Nautilus, and run on Debian 13, Ubuntu 24.04
 and Ubuntu 26.04. `tests/window.sh` checks in a real Nautilus that sizes stay right, in 46, 48, 50 and 51 on
-GitHub. Those were also checked by hand with a Samba share, and all but 51 with a simulated hard drive. No NFS server has been tried, and no physical hard drive
+GitHub. Those were also checked by hand, with a Samba share and a
+simulated hard drive. No NFS server has been tried, and no physical hard drive
 but one with exFAT, which is left alone since 1.3.4.
 
 - **Sorting.** Nautilus sorts extension columns by comparing their text byte by byte.

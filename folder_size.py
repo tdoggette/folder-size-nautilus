@@ -857,6 +857,8 @@ class Watches:
                                for entry in owners)
                 continue
             directories_changed = mask & (self.ISDIR | self.MOVE_SELF | self.IGNORED)
+            # A directory that was renamed keeps its number. So this can be from before the entry
+            # with the new name watched it, which only costs that one another scan.
             for entry in self._owners.get(number, ()):
                 changed[entry] = changed.get(entry) or bool(directories_changed)
             if mask & self.IGNORED:   # it was deleted or unmounted

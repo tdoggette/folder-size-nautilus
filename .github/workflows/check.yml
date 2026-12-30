@@ -20,12 +20,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: apt-get update && apt-get install -y --no-install-recommends make nautilus python3-nautilus python3-pytest shellcheck
       - run: make check
-  # The tests above have a stand-in for Nautilus. This has the real one, 46, 48, 50 and 51.
+  # The tests above have a stand-in for Nautilus. This has the real one: 43, 46, 48, 50 and 51.
   window:
     strategy:
       fail-fast: false
       matrix:
-        system: ["ubuntu:24.04", "debian:13", "ubuntu:26.04", "ubuntu:26.10"]
+        system: ["debian:12", "ubuntu:24.04", "debian:13", "ubuntu:26.04", "ubuntu:26.10"]
     runs-on: ubuntu-latest
     container: ${{ matrix.system }}
     timeout-minutes: 15
