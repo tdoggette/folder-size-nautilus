@@ -93,7 +93,8 @@ are not.
   can't be told from a real one. A disk of your own that is mounted inside a folder on a server isn't measured
   either, as the way to it leads through the server. If the number of items in a folder there changes, it may take F5 to
   show in this column. Only if the whole system runs from a server are its local
-  disks measured nonetheless. If your home folder is on a server, so are the extension's own two small
+  disks measured nonetheless. If a network drive is connected right over a
+  folder that is being measured, its top level may be listed once. If your home folder is on a server, so are the extension's own two small
   files.
 - **Hard links.** If a file also has a name outside the folder and is changed through that
   one, the new size shows when you click in the folder.
@@ -109,7 +110,7 @@ terminal: errors from the extension are printed there.
 ## Compared with the others
 
 These are all the Nautilus extensions for folder sizes that we could find, each as you get it by
-following its own instructions, on 29 December 2026.
+following its own instructions, on 30 December 2026.
 
 ### What each one is
 
@@ -149,34 +150,35 @@ No version of Nautilus runs all of them, so there are two groups; compare within
 | | Home folder, SSD | 2,000 small folders, SSD | Home folder, hard drive | Longest freeze, SSD | Hard drive's speed left for others | A change inside shows after | Extra requests to a server |
 |---|---|---|---|---|---|---|---|
 | *Nautilus 48* | | | | *Nautilus alone: 0.2 s* | | | |
-| **This one** | **0.6 s** | 1.9 s | **12 s** | **0.2 s** | **98%** | **0.04 s** | **none** |
-| show-folder-size-nautilus | 0.7 s | 2.8 s | 36 s | 0.7 s | 6% | 1 s ¹ | 632 |
-| foldersize | 0.8 s | 3.4 s | 36 s | 0.6 s | 6% | not by itself | 260 |
-| nautilus-folder-size | 0.8 s | 10.9 s | 36 s | **0.2 s** | 7% | not by itself | 302 |
-| nautilus-all-folder-size-calculation ² | 1.0 s | **1.6 s** | 38 s | 1.2 s | 48% | not by itself | 352 |
+| **This one** | **0.5 s** | 1.5 s | **5 s** | **0.2 s** | **100%** | **0.05 s** | **none** |
+| show-folder-size-nautilus | 0.6 s | 2.1 s | 27 s | 0.5 s | 3% | 1 s ¹ | 632 |
+| foldersize | 0.7 s | 2.9 s | 27 s | 0.5 s | 3% | not by itself | 260 |
+| nautilus-folder-size | 0.6 s | 8.5 s | 27 s | **0.2 s** | 3% | not by itself | 302 |
+| nautilus-all-folder-size-calculation ² | 0.8 s | **1.4 s** | 29 s | 1.1 s | 49% | not by itself | 352 |
 | *Nautilus 50* | | | | *Nautilus alone: 0.2 s* | | | |
-| **This one** | **0.6 s** | 1.4 s | **5 s** | **0.2 s** | **100%** | **0.04 s** | **none** |
-| show-folder-size-nautilus | 0.7 s | 1.9 s | 29 s | 0.6 s | 6% | 1 s ¹ | not tried |
-| nautilus-foldersize | 1.9 s | about 2 minutes ³ | 31 s | **0.2 s** | 19% | not by itself | **none** |
-| nautilus-extensions-pack | 1.2 s | **1.3 s** ⁴ | 9 s ⁴ | **0.2 s** | 49% | not by itself | 80 |
+| **This one** | **0.5 s** | 1.4 s | **4 s** | **0.2 s** | **100%** | **0.04 s** | **none** |
+| show-folder-size-nautilus | 0.6 s | 1.9 s | 28 s | 0.5 s | 4% | 1 s ¹ | not tried |
+| nautilus-foldersize | 1.8 s | about 2 minutes ³ | 31 s | **0.2 s** | 18% | not by itself | **none** |
+| nautilus-extensions-pack | 1.1 s | **1.1 s** ⁴ | 8 s ⁴ | **0.2 s** | 56% | not by itself | 80 |
 
 ¹ One level down. In a folder with 130 folders inside, it didn't notice a change 12 levels down.
-<br>² It is quick because it leaves most out: 1 of 22 sizes in the home folder was right. On the hard drive Nautilus
-stood still for all of the 38 s.
+<br>² It is quick because it leaves most out: none of the 22 sizes in the home folder was right. On the hard drive Nautilus
+stood still for all of the 29 s.
 <br>³ Reckoned: about 220 had shown after 12 s.
 <br>⁴ It only measures the rows on the screen, about 200, and stops after 2 seconds each. In the home folder on the
 hard drive 2 of the 22 sizes were cut off like that.
 
 All other sizes shown were right.
 
-**Where this one is behind:** with every processor core busy the home folder takes 2.4 s, against 1.3 to
-1.5 s for three others. A few huge folders on a hard drive take 2.1 s against 1.4 to 1.5 s for the same three. It uses the most
-memory, 32 MB against 19 to 30, and two to three times the processor time of the thriftiest, as it
+**Where this one is behind:** in Nautilus 48, with every processor core busy the home folder takes 2.0 s, against 1.0 to
+1.3 s for three others. A few huge folders on a hard drive take about 2 s, against 1.4 s for the two fastest. The first
+size in the home folder on a hard drive showed after 0.6 s, against 0.3 to 0.4 s for the same three. It uses the most
+memory, 32 MB against 19 to 29, and for big folders about twice the processor time of the thriftiest, as it
 looks at each folder twice to be sure that nothing changed meanwhile.
 
 The home folder has 81,000 files in 22 folders. The hard drive is **simulated**, and how long it takes depends on
-how scattered the files are: on other disks made in the same way this one took 4 to 5 s, and
-show-folder-size-nautilus about 28. "Extra requests" is what a network drive with a few folders got asked beyond what
+how scattered the files are: on another disk made in the same way this one took 12 s, and
+show-folder-size-nautilus 36. "Extra requests" is what a network drive with a few folders got asked beyond what
 Nautilus asks without any extension. [All 30 measurements](COMPARISON.md), and
 [how to repeat or dispute them](benchmark/README.md).
 
