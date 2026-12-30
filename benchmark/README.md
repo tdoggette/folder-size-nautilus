@@ -99,13 +99,14 @@ The 30 rows follow a rule, so that nobody picks them:
    memory.
 
 The folders are new to all programs. They are made from a seed, and the published runs use
-the ID of the commit that is folder-size-nautilus 1.3.5, which is also the default. No version had
+the ID of the last commit that changed `folder_size.py` before 1.3.5, which is also the default. No version had
 been measured on those disks before.
 
 Nautilus 48.0 runs in an Ubuntu 25.04 sandbox, and 50.0 in one with 26.04, on a virtual screen, in list view, with the
 column on. Every measurement starts a new Nautilus with new settings and an empty cache of
 sizes. The disk cache is emptied, then the programs are read back in, so only the
 folders are cold. Products take turns, and every other round goes in reverse order.
+Only nautilus-foldersize in 48 was measured by itself, after the others.
 
 | Kind | What it does |
 |---|---|
@@ -149,7 +150,7 @@ made. It holds back every answer for as long as a 1 TB, 7,200 rpm drive would ta
 - 157 MB/s once there. It reads on after each request into a cache of 16 segments.
 - Of up to 32 waiting requests it takes the one it can reach first.
 
-It gives about 87 random reads a second one at a time, 200 with 32 waiting, and 130 MB/s
+It gives about 89 random reads a second one at a time, 200 with 32 waiting, and 130 MB/s
 in order. It doesn't model outer tracks being faster, writing, or any real drive's
 firmware.
 

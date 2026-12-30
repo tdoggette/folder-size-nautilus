@@ -86,14 +86,13 @@ are not.
 - **Grid view.** Sizes are for the list. Nautilus offers Total Size for the text under icons
   too, but nothing shows there.
 - **Network drives.** Nothing on them is measured, however they are connected, and you see the same as
-  in the Size column. That is on purpose, as one person's
+  in the Size column. If the number of items in such a folder changes, it may take F5 to show here. That is on purpose, as one person's
   folder sizes would be work for a server that others need too. The same goes for folders that
   can have a server behind them without saying so: those made by mergerfs, overlay, or programs for
   encrypted folders, even if that is your whole home folder. A disk image that a server provides as if it were a disk, as with iSCSI,
   can't be told from a real one. A disk of your own that is mounted inside a folder on a server isn't measured
-  either, as the way to it leads through the server. If the number of items in a folder there changes, it may take F5 to
-  show in this column. Only if the whole system runs from a server are its local
-  disks measured nonetheless. If a network drive is connected right over a
+  either, as the way to it leads through the server. If the whole system starts from a server, its local disks
+  are still measured. If a network drive is connected right over a
   folder that is being measured, its top level may be listed once. If your home folder is on a server, so are the extension's own two small
   files.
 - **Hard links.** If a file also has a name outside the folder and is changed through that
@@ -118,8 +117,8 @@ following its own instructions, on 30 December 2026.
 |---|---|---|
 | **This one** (1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that stay right by themselves, without looking after anything |
 | [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus) (1.2.0) | A column with a lot around it: packages, automatic updates, settings, measuring ahead of time, KDE | an installation without a terminal, updates with the system's, or sizes ready before you look |
-| [nautilus-foldersize](https://github.com/kodejeet/nautilus-extensions) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection |
-| [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and don't mind that it stops counting after 2 seconds |
+| [nautilus-foldersize](https://github.com/kodejeet/nautilus-extensions) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection, in grid view too |
+| [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) (1.1.0) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and a quick figure: it stops counting after 2 seconds, and the menu gives the exact size |
 | [foldersize](https://github.com/nautilus-extensions/foldersize) (0.4.0) | A column for Nautilus, Caja and Nemo, with settings and an off switch in the menu | the same in several file managers |
 | [nautilus-folder-size](https://github.com/Castore1977/nautilus-folder-size) | A small column around `du`, in Italian | something simple, with "measure again" in the menu |
 | [nautilus-all-folder-size-calculation](https://github.com/ismdevteam/nautilus-all-folder-size-calculation) (1.2) | A small column in MB | a very small extension to read or build on. For now, subfolders count far too little |
@@ -137,51 +136,54 @@ following its own instructions, on 30 December 2026.
 | nautilus-all-folder-size-calculation | whole MB, mostly too small | yes | when you reload, if something directly inside was added or removed | Nautilus stands still until it is done | measured, but not `smb://` | 3.38, 43 and 48 |
 
 Where the space on the disk is shown, many small files count for more, and files with holes for less. Neither
-is wrong. The last column is what each project says. Hard drives are the biggest difference that
+is wrong. The last column is what each project says. foldersize doesn't say; it asks for the interface
+that Nautilus had up to 48. Hard drives are the biggest difference that
 doesn't show in this table: only this one treats them differently from SSDs.
 [Each feature next to show-folder-size-nautilus](COMPARISON.md#features-next-to-show-folder-size-nautilus),
 the project most like this one, is in a separate file.
 
 ### How fast they are
 
-The time from opening a folder until all its sizes show, and what it costs meanwhile. Best in **bold**.
+The time from opening a folder until all its sizes show, and the biggest differences in what it costs meanwhile. Best in **bold**.
+What this one loses is also listed below the table.
 No version of Nautilus runs all of them, so there are two groups; compare within a group.
 
-| | Home folder, SSD | 2,000 small folders, SSD | Home folder, hard drive | Longest freeze, SSD | Hard drive's speed left for others | A change inside shows after | Extra requests to a server |
-|---|---|---|---|---|---|---|---|
-| *Nautilus 48* | | | | *Nautilus alone: 0.2 s* | | | |
-| **This one** | **0.5 s** | 1.5 s | **5 s** | **0.2 s** | **100%** | **0.05 s** | **none** |
-| show-folder-size-nautilus | 0.6 s | 2.1 s | 27 s | 0.5 s | 3% | 1 s ¹ | 632 |
-| foldersize | 0.7 s | 2.9 s | 27 s | 0.5 s | 3% | not by itself | 260 |
-| nautilus-folder-size | 0.6 s | 8.5 s | 27 s | **0.2 s** | 3% | not by itself | 302 |
-| nautilus-foldersize ³ | over 6 s | over 12 s | 32 s | 6.3 s | 87% | not by itself | **none** |
-| nautilus-all-folder-size-calculation ² | 0.8 s | **1.4 s** | 29 s | 1.1 s | 49% | not by itself | 352 |
-| *Nautilus 50* | | | | *Nautilus alone: 0.2 s* | | | |
-| **This one** | **0.5 s** | 1.4 s | **4 s** | **0.2 s** | **100%** | **0.04 s** | **none** |
-| show-folder-size-nautilus | 0.6 s | 1.9 s | 28 s | 0.5 s | 4% | 1 s ¹ | 632 |
-| nautilus-foldersize | 1.8 s | about 2 minutes ⁴ | 31 s | **0.2 s** | 18% | not by itself | **none** |
-| nautilus-extensions-pack | 1.1 s | **1.1 s** ⁵ | 8 s ⁵ | **0.2 s** | 56% | not by itself | 80 |
+| | Home folder, SSD | 2,000 small folders, SSD | Home folder, hard drive | Longest freeze, SSD | Hard drive's speed left for others | A change inside shows after | Extra requests to a server | Memory added |
+|---|---|---|---|---|---|---|---|---|
+| *Nautilus 48* | | | | *Nautilus alone: 0.2 s* | | | | |
+| **This one** | **0.5 s** | 1.5 s | **5 s** | **0.2 s** | **100%** | **0.05 s** | **none** | 31 MB |
+| show-folder-size-nautilus | 0.6 s | 2.1 s | 27 s | 0.5 s | 3% | 1 s ¹ | 632 | 20 MB |
+| foldersize | 0.7 s | 2.9 s | 27 s | 0.5 s | 3% | not by itself | 260 | 20 MB |
+| nautilus-folder-size | 0.6 s | 8.4 s | 27 s | **0.2 s** | 3% | not by itself | 302 | **19 MB** |
+| nautilus-foldersize ³ | over 6 s | over 12 s | 32 s | 6.3 s | 87% | not by itself | **none** | 23 MB |
+| nautilus-all-folder-size-calculation ² | 0.8 s | **1.4 s** | 29 s | 1.1 s | 49% | not by itself | 352 | **19 MB** |
+| *Nautilus 50* | | | | *Nautilus alone: 0.2 s* | | | | |
+| **This one** | **0.5 s** | 1.4 s | **4 s** | **0.2 s** | **100%** | **0.04 s** | **none** | 32 MB |
+| show-folder-size-nautilus | 0.6 s | 1.9 s | 28 s | 0.5 s | 4% | 1 s ¹ | 632 | **22 MB** |
+| nautilus-foldersize | 1.8 s | about 2 minutes ⁴ | 31 s | **0.2 s** | 18% | not by itself | **none** | 29 MB |
+| nautilus-extensions-pack | 1.1 s | **1.1 s** ⁵ | 8 s ⁵ | **0.2 s** | 56% | not by itself | 80 | 24 MB |
 
 ¹ One level down. In a folder with 130 folders inside, it didn't notice a change 12 levels down.
-<br>² It is quick because it leaves most out: none of the 22 sizes in the home folder was right. On the hard drive Nautilus
-stood still for all of the 29 s.
-<br>³ It is made for 46 and 50, and does much better in 50.
+<br>² It measures inside Nautilus without starting anything, which is quick for small folders; on the hard drive Nautilus
+stood still for all of the 29 s. It adds up subfolders wrongly, so none of the 22 sizes in the home folder was right.
+<br>³ It is developed and tested mainly in 50, and does much better there.
 <br>⁴ Reckoned: about 220 had shown after 12 s.
 <br>⁵ It only measures the rows on the screen, about 200, and stops after 2 seconds each. In the home folder on the
 hard drive 2 of the 22 sizes were cut off like that.
 
 All other sizes shown were right.
 
-**Where this one is behind:** in Nautilus 48, with every processor core busy the home folder takes 2.0 s, against 1.0 to
-1.3 s for three others. A few huge folders on a hard drive take about 2 s, against 1.4 s for the two fastest. The first
-size in the home folder on a hard drive showed after 0.6 s, against 0.3 to 0.4 s for the same three. It uses the most
+**Where this one is behind:** it shows no sizes on network drives, or on hard drives with exFAT or FAT;
+show-folder-size-nautilus, foldersize and nautilus-folder-size do. In Nautilus 48, with every processor core busy, the home folder takes
+2.0 s, against 1.0 to 1.5 s for four others. A few huge folders on a hard drive take about 2 s, against 1.4 s for the two fastest. The first
+size in the home folder on a hard drive showed after 0.6 s, against 0.3 to 0.4 s for three others. It uses the most
 memory, 32 MB against 19 to 29, and for big folders about twice the processor time of the thriftiest, as it
 looks at each folder twice to be sure that nothing changed meanwhile.
 
 The home folder has 81,000 files in 22 folders. The hard drive is **simulated**, and how long it takes depends on
 how scattered the files are: on another disk made in the same way this one took 12 s, and
 show-folder-size-nautilus 36. "Extra requests" is what a network drive with a few folders got asked beyond what
-Nautilus asks without any extension. [All 30 measurements](COMPARISON.md), and
+Nautilus asks without any extension. They are the price of showing sizes there. [All 30 measurements](COMPARISON.md), and
 [how to repeat or dispute them](benchmark/README.md).
 
 ## Development

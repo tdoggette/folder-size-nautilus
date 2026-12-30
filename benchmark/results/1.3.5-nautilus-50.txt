@@ -473,10 +473,41 @@ nautilus-extensions-pack ssd home loaded {"t": {"first": 0.829, "half": 2.013, "
 | 28 | SSD | 2,000 small folders, column hidden: processor time added | 0.02 s | 1.49 s | 0.07 s | 0.09 s |
 | 29 | SSD | A file inside changing 10 times a second for 20 s: processor time added | 0.17 s | 0.00 s | 0.02 s | 1.29 s |
 | 30 | SSD | Home folder: most memory added, helper processes included | 32 MB | 22 MB | 29 MB | 24 MB |
-# Separately, the day before, with a slightly older 1.3.5 (164f993e71a3160b), on another disk made in the same way: first with "Count Number of Files in Folders" set to never, then as it comes
-# folder-size-nautilus hdd many full {"t": {"first": 0.242, "half": 1.207, "all": 1.732}, "gap": 0.255, "shown": 2000}
-# folder-size-nautilus hdd many again {"t": {"first": 0.128, "half": 0.288, "all": 0.851}, "gap": 0.233, "shown": 2000}
+# On the same disks, 20 s each, with "Count Number of Files in Folders" set to never:
+# folder-size-nautilus hdd many full {"t": {"first": 0.23, "half": 1.037, "all": 1.551}, "gap": 0.226, "shown": 2000}
+# folder-size-nautilus hdd many again {"t": {"first": 0.133, "half": 0.446, "all": 0.883}, "gap": 0.261, "shown": 2000}
 # folder-size-nautilus hdd many sizes right=2000 wrong=0
+# show-folder-size-nautilus hdd many full {"t": {"first": 0.224, "half": 2.494, "all": 2.494}, "gap": 0.55, "shown": 2000}
+# show-folder-size-nautilus hdd many again {"t": {"first": 0.899, "half": 1.744, "all": 2.527}, "gap": 0.414, "shown": 2000}
+# show-folder-size-nautilus hdd many sizes right=2000 wrong=0
+# nautilus-foldersize hdd many full {"t": {"first": 0.426}, "gap": 0.237, "shown": 390}
+# nautilus-foldersize hdd many again {"t": {"first": 0.346}, "gap": 0.24, "shown": 102}
+# nautilus-extensions-pack hdd many full {"t": {"first": 0.778, "half": 0.98, "all": 0.98}, "gap": 0.265, "shown": 205}
+# nautilus-extensions-pack hdd many again {"t": {"first": 0.578, "half": 0.578, "all": 0.78}, "gap": 0.258, "shown": 205}
+# nautilus-extensions-pack hdd many sizes right=205 wrong=0
+# folder-size-nautilus hdd many full {"t": {"first": 0.259, "half": 1.232, "all": 1.761}, "gap": 0.253, "shown": 2000}
+# folder-size-nautilus hdd many again {"t": {"first": 0.126, "half": 0.293, "all": 0.859}, "gap": 0.221, "shown": 2000}
+# folder-size-nautilus hdd many sizes right=2000 wrong=0
+# show-folder-size-nautilus hdd many full {"t": {"first": 0.234, "half": 1.448, "all": 2.165}, "gap": 0.356, "shown": 2000}
+# show-folder-size-nautilus hdd many again {"t": {"first": 0.192, "half": 0.961, "all": 2.392}, "gap": 0.278, "shown": 2000}
+# show-folder-size-nautilus hdd many sizes right=2000 wrong=0
+# nautilus-foldersize hdd many full {"t": {"first": 0.423}, "gap": 0.247, "shown": 383}
+# nautilus-foldersize hdd many again {"t": {"first": 0.327}, "gap": 0.219, "shown": 104}
+# nautilus-extensions-pack hdd many full {"t": {"first": 0.737, "half": 0.943, "all": 0.943}, "gap": 0.254, "shown": 205}
+# nautilus-extensions-pack hdd many again {"t": {"first": 0.512, "half": 0.512, "all": 0.512}, "gap": 0.237, "shown": 205}
+# nautilus-extensions-pack hdd many sizes right=205 wrong=0
+# folder-size-nautilus hdd many full {"t": {"first": 0.246, "half": 1.168, "all": 1.694}, "gap": 0.225, "shown": 2000}
+# folder-size-nautilus hdd many again {"t": {"first": 0.258, "half": 0.424, "all": 1.018}, "gap": 0.247, "shown": 2000}
+# folder-size-nautilus hdd many sizes right=2000 wrong=0
+# show-folder-size-nautilus hdd many full {"t": {"first": 0.232, "half": 4.571, "all": 6.329}, "gap": 0.324, "shown": 2000}
+# show-folder-size-nautilus hdd many again {"t": {"first": 0.185, "half": 1.147, "all": 2.661}, "gap": 0.446, "shown": 2000}
+# show-folder-size-nautilus hdd many sizes right=2000 wrong=0
+# nautilus-foldersize hdd many full {"t": {"first": 0.492}, "gap": 0.382, "shown": 383}
+# nautilus-foldersize hdd many again {"t": {"first": 0.348}, "gap": 0.263, "shown": 100}
+# nautilus-extensions-pack hdd many full {"t": {"first": 0.766, "half": 0.766, "all": 0.971}, "gap": 0.265, "shown": 205}
+# nautilus-extensions-pack hdd many again {"t": {"first": 0.802, "half": 0.802, "all": 0.802}, "gap": 0.29, "shown": 205}
+# nautilus-extensions-pack hdd many sizes right=205 wrong=0
+# On another disk made in the same way, the day before, with that setting as it comes, 40 s each:
 # nautilus-extensions-pack hdd many full {"t": {"first": 2.454, "half": 2.454, "all": 2.454}, "gap": 0.242, "shown": 205}
 # nautilus-extensions-pack hdd many full {"t": {"first": 2.888, "half": 2.888, "all": 2.888}, "gap": 0.266, "shown": 205}
 # nautilus-extensions-pack hdd many full {"t": {"first": 2.17, "half": 2.17, "all": 2.17}, "gap": 0.227, "shown": 205}

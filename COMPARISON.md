@@ -54,9 +54,10 @@ read before.
 | 30 | SSD | Home folder: most memory added, helper processes included | 31 MB | 20 MB | 20 MB | 19 MB | 19 MB | 23 MB |
 
 Next to show-folder-size-nautilus, this one is ahead on 16 rows, level on 3 (13, 17 and 19) and behind on 11: 1, 6, 7, 9, 12,
-15, 16, 25, 27, 29 and 30. In rows 1, 6, 9 and 15 the difference is too small to mean anything.
+15, 16, 25, 27, 29 and 30. In rows 1, 5, 6, 9, 15 and 22 the difference is too small to
+mean anything; that leaves 14 ahead and 7 behind.
 
-nautilus-foldersize names 46 and 50 as the versions it is made for, and does much better in 50. In 48 it varied from run to
+nautilus-foldersize is developed and tested mainly in 50, and does much better there. In 48 it varied from run to
 run: all sizes in the home folder came once within the 6 s of row 2 and twice not, and one of the three times with 2,000 folders on
 the SSD nothing showed. It was measured after the others, on the same disks. nautilus-extensions-pack doesn't load in 48.
 
@@ -96,7 +97,8 @@ the SSD nothing showed. It was measured after the others, on the same disks. nau
 | 30 | SSD | Home folder: most memory added, helper processes included | 32 MB | 22 MB | 29 MB | 24 MB |
 
 Next to show-folder-size-nautilus, this one is ahead on 18 rows here, level on 1 (17) and behind on 11: 1, 6, 9, 12, 15, 16, 19,
-25, 27, 29 and 30. In rows 1, 6, 15 and 19 the difference is too small to mean anything.
+25, 27, 29 and 30. In rows 1, 5, 6, 7, 13, 15, 19 and 22 the difference is too small to
+mean anything; that leaves 14 ahead and 7 behind.
 
 foldersize doesn't load in Nautilus 50. The other two of the first table do, but weren't measured there.
 
@@ -115,15 +117,19 @@ foldersize doesn't load in Nautilus 50. The other two of the first table do, but
 - **nautilus-extensions-pack** measures only the rows on the screen. With 2,000 folders that is about 200, so its rows 3, 4, 9,
   10, 14, 18, 26 and 28 are for a tenth of the work.
 - **nautilus-all-folder-size-calculation** measures inside Nautilus, which stands still meanwhile. On the hard drive
-  that took about 29 s, and Nautilus had to be killed after rows 23 and 24. The rows for freezes are on the SSD.
+  that took about 29 s, and Nautilus had to be killed after rows 23 and 24. It also had to be killed once with nautilus-foldersize in 48, with the
+  2,000 folders on the SSD. The rows for freezes are on the SSD.
 - **"Not finished":** in most of the runs, not all sizes had shown when the test ended: after 6 s in row 2, 12 s in rows 4 and 16,
-  40 s in row 10, and 5 s in rows 13 and 14. They do show later. A run that didn't finish counts as slower than all that did.
+  40 s in row 10, and 5 s in rows 13 and 14. Most show later. A run that didn't finish counts as slower than all that did.
 - **Rows 9 and 10 in Nautilus 50:** Nautilus itself needs those 17 s. It first counts the items in all 2,000 folders for its Size column,
   and only then asks extensions. nautilus-extensions-pack doesn't wait for all of that. With the counting turned off in
-  Nautilus's preferences, this one took 1.7 s, on another
-  disk made in the same way. There nautilus-extensions-pack took 2.2 to 2.9 s with the counting on, not 10.
+  Nautilus's preferences, all sizes showed after 1.7 s with this one, 2.5 s with show-folder-size-nautilus and 1.0 s with
+  nautilus-extensions-pack; nautilus-foldersize had shown about 380 after 20 s. On another disk made in the same way
+  nautilus-extensions-pack took 2.2 to 2.9 s with the counting on, not 10. Both are at the end of the
+  [results for 50](benchmark/results/1.3.5-nautilus-50.txt).
 - **Row 8** varies a lot with where the files happened to end up on the disk. The two tables use different disks. On one
-  made earlier this one took 12 s, and show-folder-size-nautilus 36.
+  made earlier this one took 12 s, and show-folder-size-nautilus 36 (both at the end of the
+  [results for 48](benchmark/results/1.3.5-nautilus-48.txt)).
 - **Row 12:** this one reads a hard drive with one process, to spare it. The others use 2 to 10 at a time.
 - **Row 16:** this one lets other programs go first, so it takes longer when they never
   pause.
