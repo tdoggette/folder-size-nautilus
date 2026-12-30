@@ -54,7 +54,7 @@ setup() {
     mkfs.ext4 -q -E lazy_itable_init=1 -J size=64 "$WORK/hdd.img"
     mount -o loop,noinit_itable "$WORK/hdd.img" "$WORK/mnt"
     python3 "$HERE/make_disk.py" "$WORK/mnt" "$WORK/truth.json" \
-        "${SEED:=555e10f431cf66b139804c446e1a74ca487e3c42}"
+        "${SEED:=ad5f4f5e44600304b868615610b9257720160eb3}"
     echo "$SEED" > "$WORK/seed"
     chown -R 1000:1000 "$WORK/mnt"/{home,many,large,files}
     umount "$WORK/mnt"

@@ -4,16 +4,17 @@ What changed for people who use this. The newest version is first. To update, ru
 [install command](README.md#install) again. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 1.3.5 (2026-12-29)
+## 1.3.5 (2026-12-30)
 
 ### Removed
 - **Network drives are no longer measured.** One person's folder sizes are work for a server that
   others need too. You see there what Nautilus's own Size column shows. The same goes for folders
-  that can have a server behind them without saying so: mergerfs, overlay and encrypted ones.
+  that can have a server behind them without saying so: mergerfs, overlay and encrypted ones,
+  and for disks mounted inside a network drive.
 
 ### Changed
-- On hard drives, a folder goes on resting after Nautilus was closed, until the drive is unplugged or the
-  computer restarts. Before, opening it again read all of it from the drive again.
+- On hard drives, large folders go on resting after Nautilus was closed, until the drive is unplugged or the
+  computer restarts. In a test, opening a home folder again read a quarter of what it did before.
 - Folders on hard drives with exFAT or FAT, and links, show what is in the Size column instead of `—`.
 - Hard drives below LVM, encryption, RAID or Btrfs on several drives are recognised and spared. With ZFS,
   which doesn't tell what it uses, that happens if there is a hard drive in the computer.

@@ -47,15 +47,15 @@ It also needs `debootstrap`, `gcc`, `pkg-config`, the headers of libfuse3, `fio`
 ```bash
 git clone https://github.com/tdoggette/folder-size-nautilus
 cd folder-size-nautilus/benchmark
-sudo ./bench.sh fetch   # the other extensions, in the versions of the results, next to this folder
+sudo ./bench.sh fetch   # the other extensions, in the versions of the results, next to folder-size-nautilus
 sudo ./bench.sh setup /var/tmp/bench
 sudo ./bench.sh run /var/tmp/bench
 ```
 
 `run` takes about 25 minutes for each extension, or a third of that with `REPEATS=1`. `SEED=anything`
 with `setup` makes different folders. In Nautilus 50 use
-`PRODUCTS="folder-size-nautilus show-folder-size-nautilus nautilus-foldersize nautilus-extensions-pack"`, with `fetch` too,
-and in 48 leave out `nautilus-foldersize`, which jams there. `PRODUCTS="folder-size-nautilus foldersize"` measures only those,
+`PRODUCTS="folder-size-nautilus show-folder-size-nautilus nautilus-foldersize nautilus-extensions-pack"`.
+Without it, those that work in 48 are measured. `PRODUCTS="folder-size-nautilus foldersize"` measures only those,
 and `EXTENSIONS=/some/folder` puts the others there. To measure other versions, change the commit in
 [products.sh](products.sh), or point `FOLDER_SIZE` or
 `SHOW_FOLDER_SIZE` at the extension's file
@@ -99,7 +99,7 @@ The 30 rows follow a rule, so that nobody picks them:
    memory.
 
 The folders are new to all programs. They are made from a seed, and the published runs use
-the ID of the first commit of folder-size-nautilus 1.3.5. The later ones only mended faults, and no version had
+the ID of the commit that is folder-size-nautilus 1.3.5, which is also the default. No version had
 been measured on those disks before.
 
 Nautilus 48.0 runs in an Ubuntu 25.04 sandbox, and 50.0 in one with 26.04, on a virtual screen, in list view, with the
@@ -149,7 +149,7 @@ made. It holds back every answer for as long as a 1 TB, 7,200 rpm drive would ta
 - 157 MB/s once there. It reads on after each request into a cache of 16 segments.
 - Of up to 32 waiting requests it takes the one it can reach first.
 
-It gives about 89 random reads a second one at a time, 200 with 32 waiting, and 130 MB/s
+It gives about 87 random reads a second one at a time, 200 with 32 waiting, and 130 MB/s
 in order. It doesn't model outer tracks being faster, writing, or any real drive's
 firmware.
 

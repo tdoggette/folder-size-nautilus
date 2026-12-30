@@ -56,8 +56,8 @@ read before.
 Next to show-folder-size-nautilus, this one is ahead on 19 rows, level on 2 (6 and 17) and behind on 9: 1, 12, 13, 16, 22,
 25, 27, 29 and 30.
 
-nautilus-foldersize isn't here because it jams Nautilus 48: a processor core is busy all the time and hardly
-anything shows. nautilus-extensions-pack doesn't load there.
+nautilus-foldersize isn't here because it jammed Nautilus 48.0 in our test: a processor core was busy all the time and
+no size showed ([what came out](benchmark/results/1.3.5-shares.txt), at the end). Its author only says that it was tried in 46 and 50. nautilus-extensions-pack doesn't load there.
 
 ### In Nautilus 50
 
