@@ -15,7 +15,7 @@ What changed for people who use this. The newest version is first. To update, ru
 - exFAT hard drives are also left alone if they are connected by an older driver, which makes them look like NTFS.
 
 ### Changed
-- Tried on Nautilus 51 too. Nothing had to be changed for it.
+- Tried on Nautilus 43 and 51 too. Nothing had to be changed for them.
 - On hard drives, a folder that took long to measure now rests for an hour, not for up to a week. Only
   if measuring took over 15 minutes is it longer. So old sizes are replaced sooner, and the drive is read more often
   if such a folder keeps changing while you look at it, or you open it again after that. After this update, each folder on a hard drive is measured once more.

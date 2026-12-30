@@ -205,7 +205,7 @@ Below is its version 1.2.0. Its development version has caught up with many smal
 | 23 | Log for finding problems | errors only | yes, can be turned on |
 | 24 | A list of everything it writes and where | short | detailed |
 | | **Installing** | | |
-| 25 | Nautilus versions | 43 and later; tried on 46, 48, 50 and 51 | 3.x to 51; tried on 46 and 51 |
+| 25 | Nautilus versions | 43 and later; tried on 43, 46, 48, 50 and 51 | 3.x to 51; tried on 46 and 51 |
 | 26 | Installing from a terminal | one command, on any distribution | a package, or a script on any distribution |
 | 27 | What gets installed | one file in your home folder | the extension, two programs, a login entry and a package source; or just one file |
 | 28 | Uninstalling | also removes the column and saved sizes | leaves the column ticked and the saved sizes |

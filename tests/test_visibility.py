@@ -10,6 +10,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 import folder_size as fs  # noqa: E402
 
 FOLDER = "/some/folder"
+pytestmark = pytest.mark.usefixtures("real_files")
 
 
 @pytest.fixture

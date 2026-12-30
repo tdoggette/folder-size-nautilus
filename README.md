@@ -8,7 +8,7 @@ Working on [show-folder-size-nautilus](https://github.com/doggylover314/show-fol
 
 ## Install
 
-On any distribution with Nautilus 43 or later (tried on 46, 48, 50 and 51):
+On any distribution with Nautilus 43 or later (tried on 43, 46, 48, 50 and 51):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main/install.sh | sh
@@ -198,8 +198,8 @@ Nautilus asks without any extension. They are the price of showing sizes there. 
 
 `make check` needs `make`, `pytest`, `shellcheck` and the bindings. The tests use real
 folders and processes with a stand-in for Nautilus, and run on Debian 13, Ubuntu 24.04
-and Ubuntu 26.04. `tests/window.sh` checks in a real Nautilus that sizes stay right, in 46, 48, 50 and 51 on
-GitHub. Those were also checked by hand, with a Samba share and a
+and Ubuntu 26.04. `tests/window.sh` checks in a real Nautilus that sizes stay right, in 43, 46, 48, 50 and 51 on
+GitHub. All but 43 were also checked by hand, with a Samba share and a
 simulated hard drive. No NFS server has been tried, and no physical hard drive
 but one with exFAT, which is left alone since 1.3.4.
 
