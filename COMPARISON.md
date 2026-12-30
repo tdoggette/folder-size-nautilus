@@ -154,6 +154,7 @@ How often a small share was asked something in 5 seconds with its folder open, i
 | nautilus-all-folder-size-calculation | 830 | 378 |
 | *Nautilus 50 alone* | 77 | 3 |
 | **This one** | 77 | 3 |
+| show-folder-size-nautilus | 709 | 622 |
 | nautilus-foldersize | 77 | 4 |
 | nautilus-extensions-pack | 157 | 4 |
 

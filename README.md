@@ -157,7 +157,7 @@ No version of Nautilus runs all of them, so there are two groups; compare within
 | nautilus-all-folder-size-calculation ² | 0.8 s | **1.4 s** | 29 s | 1.1 s | 49% | not by itself | 352 |
 | *Nautilus 50* | | | | *Nautilus alone: 0.2 s* | | | |
 | **This one** | **0.5 s** | 1.4 s | **4 s** | **0.2 s** | **100%** | **0.04 s** | **none** |
-| show-folder-size-nautilus | 0.6 s | 1.9 s | 28 s | 0.5 s | 4% | 1 s ¹ | not tried |
+| show-folder-size-nautilus | 0.6 s | 1.9 s | 28 s | 0.5 s | 4% | 1 s ¹ | 632 |
 | nautilus-foldersize | 1.8 s | about 2 minutes ³ | 31 s | **0.2 s** | 18% | not by itself | **none** |
 | nautilus-extensions-pack | 1.1 s | **1.1 s** ⁴ | 8 s ⁴ | **0.2 s** | 56% | not by itself | 80 |
 
