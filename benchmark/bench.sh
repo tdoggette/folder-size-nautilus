@@ -64,7 +64,7 @@ setup() {
 
 fetch() {
     local name
-    for name in $PRODUCTS; do
+    for name in $ALL; do
         product "$name"
         if [ -z "$REPO" ] || [ -e "$EXTENSIONS/$name" ]; then continue; fi
         git clone -q "https://github.com/$REPO" "$EXTENSIONS/$name" &&

@@ -128,6 +128,25 @@ def test_a_spinning_disk_mounted_inside_is_spared_too(mounts):
     assert mounts.disk_to_spare("/etc") == mounts.disk("/etc")
 
 
+def test_a_disk_mounted_inside_a_share_is_left_alone(tmp_path):
+    """The way to it leads through the server. But the system itself may be on anything."""
+    (tmp_path / "mounts").write_text(
+        "1 0 0:30 / / rw - nfs4 server:/root rw\n"
+        "2 1 8:1 / /home rw - ext4 /dev/sda1 rw\n"
+        "3 1 0:31 / /net/home rw - nfs4 server:/home rw\n"
+        "4 3 0:32 / /net/home/me/.cache rw - tmpfs tmpfs rw\n"
+        "5 4 8:2 / /net/home/me/.cache/disk rw - ext4 /dev/sda2 rw\n"
+        "6 2 0:33 / /home/auto rw - autofs systemd-1 rw\n"
+        "7 6 8:3 / /home/auto/usb rw - ext4 /dev/sda3 rw\n")
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    inside = ["/net/home", "/net/home/me/.cache", "/net/home/me/.cache/disk"]
+    for path in ("/", *inside):
+        assert not mounts.is_local(path) and not mounts.is_measured(path + "/x")
+    assert sorted(mounts.others_inside("/net")) == inside and mounts.disks_inside("/net") == []
+    assert mounts.is_measured("/home/x") and mounts.is_measured("/home/auto/usb/x")
+    assert mounts.disks_inside("/home") == ["/home/auto/usb"]
+
+
 @pytest.mark.parametrize("removable", [0, 1])
 def test_usb_sticks_do_not_spin(mounts, tmp_path, removable):
     (tmp_path / "devices/disk3").rename(tmp_path / "devices/sdb")
@@ -194,6 +213,7 @@ def test_all_is_spared_if_nobody_knows_the_drive(tmp_path, spins):
                                      "2 1 0:31 / /tmp rw - tmpfs tmpfs rw\n")
     mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
     assert mounts.disk("/x")[1] == spins and not mounts.disk("/tmp/x")[1]
+    assert mounts.plugged_in("/x") is None
 
 
 def test_mounts_inside_do_not_depend_on_a_slash_at_the_end(mounts):

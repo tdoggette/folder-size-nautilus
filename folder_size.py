@@ -399,9 +399,18 @@ class Mounts:
         self._source.seek(0)
         self._table = self._parse(self._source.read())
         self._disks = {}
+        self._spins = None  # not looked yet
         self._found = {}    # directory: its row in the table
         self._real = {}     # directory: where it really is
         self._inside = {}   # directory, "" for "/": the mounts somewhere inside it, with their rows
+        # The way to a disk that is mounted inside a share leads through the server. What the system
+        # itself is on doesn't count, nor do autofs, which only mounts things, and /dev.
+        for point in sorted(self._table):   # the outer ones come first
+            outer = os.path.dirname(point)
+            while outer not in self._table and outer != "/":
+                outer = os.path.dirname(outer)
+            if outer != "/" and self._table[outer][0] not in LOCAL_FS | {"autofs", "devtmpfs"}:
+                self._table[point] = ("behind " + self._table[outer][0], *self._table[point][1:])
         for point, row in self._table.items():
             mount, folder = (point, *row), point.rstrip("/")
             while folder:
@@ -516,6 +525,8 @@ class Mounts:
             with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as file:
                 names = [file.read().strip()]
             for name, _ in self._all_disks(path):
+                if not name.startswith("/"):
+                    return None   # as with ZFS
                 with open(name + "/diskseq", encoding="ascii") as file:
                     names.append(str(int(file.read())))
         except (OSError, ValueError):
@@ -571,6 +582,11 @@ class Mounts:
 
     def _any_spins(self):
         """ZFS, for one, doesn't tell which drives it uses. Then all are spared if one spins."""
+        if self._spins is None:
+            self._spins = self._look_for_spinning()
+        return self._spins
+
+    def _look_for_spinning(self):
         try:
             drives = [os.path.realpath(f"{self._sys}/{name}") for name in os.listdir(self._sys)]
         except OSError:

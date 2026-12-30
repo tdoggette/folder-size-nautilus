@@ -3,9 +3,11 @@
 # following the instructions of each project, on 29 December 2026.
 # shellcheck shell=bash disable=SC2034
 
-# nautilus-extensions-pack needs Nautilus 49 or later, and foldersize one before that.
-PRODUCTS=${PRODUCTS:-"folder-size-nautilus show-folder-size-nautilus nautilus-foldersize foldersize \
+# Those that work in Nautilus 48. nautilus-foldersize jams there. nautilus-extensions-pack needs 49 or
+# later, and foldersize one before that. What to use in 50 is in README.md.
+PRODUCTS=${PRODUCTS:-"folder-size-nautilus show-folder-size-nautilus foldersize \
 nautilus-folder-size nautilus-all-folder-size-calculation"}
+ALL="$PRODUCTS nautilus-foldersize nautilus-extensions-pack"
 EXTENSIONS=${EXTENSIONS:-$HERE/../..}   # the folder where fetch puts them
 
 # product NAME: sets
@@ -45,7 +47,7 @@ product() {
         FILES=$dir/nautilus-all-folder-size-calculation.py MB=1048576
         COLUMN=FolderSize::size_column ATTRIBUTE=folder_size ;;
     nautilus-extensions-pack)   # only its extension for folder sizes
-        REPO=ihpled/nautilus-extensions-pack COMMIT=cbe49df   # of 29 December 2026
+        REPO=ihpled/nautilus-extensions-pack COMMIT=b59cf38   # 1.1.0
         FILES=$dir/extensions/nautilus_folder_size.py
         COLUMN=size ATTRIBUTE=own-size-column ;;
     none) ;;   # Nautilus without an extension
