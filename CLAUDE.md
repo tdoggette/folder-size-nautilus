@@ -39,9 +39,9 @@ limits. Its "Development" section says why the code is as it is: read that befor
 - Publish new performance figures only from a full `bench.sh run` of the released file, on
   a seed no version has seen, with nothing else running.
 - Every new version gets an entry in `CHANGELOG.md`, in words for the people who use it.
-- To release: set `__version__`, add the changelog entry, commit, and once `check` is green push the
-  tag `v` + version. `release.yml` tests it again and publishes it. `install.sh` gives people the
-  latest release, not `main`, so a fix on `main` reaches nobody until it is tagged.
+- To release: set `__version__`, add the changelog entry, and push to `main`. `release.yml` publishes
+  by itself every version that has no tag yet, so change `__version__` only when it may go out.
+  `install.sh` gives people the latest release, not `main`: a fix reaches nobody without a new version.
 - When a limit changes, change the README's "Limits" with it, in words for people who don't
   program.
 

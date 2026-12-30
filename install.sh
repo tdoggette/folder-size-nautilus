@@ -8,7 +8,7 @@
 # password), copies one file, and turns the column on.
 set -eu
 
-url=https://github.com/tdoggette/folder-size-nautilus/releases/latest/download/folder_size.py
+url=https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main/folder_size.py
 folder=${XDG_DATA_HOME:-$HOME/.local/share}/nautilus-python/extensions
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/folder-size-nautilus
 column=FolderSize::total

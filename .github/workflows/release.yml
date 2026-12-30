@@ -1,24 +1,40 @@
-# Pushing a tag such as v1.3.6 checks that commit and publishes it as a release.
+# When main gets a version that has no tag yet, this checks it, then tags and publishes it.
 # install.sh downloads folder_size.py from the latest release.
 name: release
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 permissions:
   contents: read
+concurrency: release
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' folder_size.py)
+          test -n "$version"
+          tag=$(git ls-remote origin "refs/tags/v$version")
+          if [ -z "$tag" ]; then echo "new=$version" >> "$GITHUB_OUTPUT"; fi
   check:
+    needs: version
+    if: needs.version.outputs.new
     uses: ./.github/workflows/check.yml
   release:
-    needs: check
+    needs: [version, check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.new }}
     steps:
       - uses: actions/checkout@v4
-      - run: make --silent notes VERSION="${TAG#v}" > "$RUNNER_TEMP/notes.md"
-      - run: gh release create "$TAG" folder_size.py install.sh --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+      - run: make --silent notes VERSION="$VERSION" > "$RUNNER_TEMP/notes.md"
+      - run: gh release create "v$VERSION" folder_size.py --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
