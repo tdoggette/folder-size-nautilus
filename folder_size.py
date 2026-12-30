@@ -39,6 +39,7 @@ class Walk:
     skip = include = frozenset()
     limit = 0            # directories to name
     parent = os.getppid()
+    resumed = 0          # when this process last went on after a pause
 
     def __init__(self, todo, directories=()):
         self.todo = todo         # (inode number, path, device) of directories, last first
@@ -47,6 +48,7 @@ class Walk:
         self.size = self.count = self.seconds = 0
         self.partial = False
         self.links = {}          # (device, inode): size, of files with several names
+        self.counted = {}        # which of those are in size already: see count_links()
 
     def go(self, limit):
         """Go on until limit more things were seen."""
@@ -54,7 +56,11 @@ class Walk:
         limit += self.count
         while self.count < limit and self.more():
             self._look_in(*self.todo.pop()[1:])
-        self.seconds += time.monotonic() - start
+            now = time.monotonic()
+            # A pause isn't work. Nobody knows when it began, so the directory that it
+            # interrupted counts only from its end.
+            self.seconds += max(0, now - max(start, Walk.resumed))
+            start = now
 
     def more(self):
         if not self.todo:
@@ -94,6 +100,19 @@ class Walk:
                     self.directories.append(path)
         self.size += size
 
+    def count_links(self):
+        """Add the files with several names to the size, each once.
+
+        There can be millions, as in backups, so those counted are remembered as one bit each,
+        in numbers of 256 bits: files made together have inode numbers close together."""
+        for (device, inode), size in self.links.items():
+            place, bit = device << 64 | inode >> 8, 1 << (inode & 255)
+            counted = self.counted.get(place, 0)
+            if not counted & bit:
+                self.counted[place] = counted | bit
+                self.size += size
+        self.links.clear()
+
     def found_out(self):
         """All that another process needs to go on from here."""
         return (self.size, self.partial, self.links, self.seconds, self.directories,
@@ -103,6 +122,7 @@ class Walk:
         self.size += size
         self.partial |= partial
         self.links.update(links)
+        self.count_links()
         self.seconds += seconds
         self.directories += directories[:self.limit + 1 - len(self.directories)]
         self.todo += todo
@@ -115,9 +135,9 @@ class Walk:
         name somewhere else: a change made through that one goes unnoticed.
         The directories are one string of bytes, as the two programs could disagree
         about which characters those are."""
-        return (self.size + sum(self.links.values()), self.partial,
-                int(self.seconds * 1000),
-                len(self.directories) <= self.limit and not self.links,
+        self.count_links()
+        return (self.size, self.partial, int(self.seconds * 1000),
+                len(self.directories) <= self.limit and not self.counted,
                 os.fsencode("\0".join(self.directories[:self.limit])))
 
 
@@ -141,6 +161,7 @@ class Team:
             if self.size == 1:
                 index, walk, limit = self._choose(new, begun)
                 walk.go(limit)
+                walk.count_links()
                 looked_at[index] = walk
             while 1 < self.size > len(working):
                 chosen = self._choose(new, begun)
@@ -271,8 +292,16 @@ def unpack(data):
     return results, data
 
 
+def note_pause(*_args):
+    """Nautilus lets this process go on: see Scanner._start."""
+    Walk.resumed = time.monotonic()
+
+
 def main(limit, workers, skipped, included, *paths):
     os.nice(NICENESS)
+    if int(workers) == 1:   # only on a spinning disk are there pauses
+        import signal   # this takes a third of the time that Python needs to start
+        signal.signal(signal.SIGCONT, note_pause)
     skipped, included = int(skipped), int(included)
     Walk.limit = int(limit)
     Walk.skip = frozenset(paths[:skipped])
@@ -302,7 +331,7 @@ import struct  # noqa: E402
 
 from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
 
-__version__ = "1.3.5"
+__version__ = "1.3.6"
 
 # All extensions share these names, and the provider class's name, so they must
 # be unique. COLUMN is saved in the user's settings: changing it hides the column.
@@ -318,8 +347,10 @@ MIN_INTERVAL = 2          # seconds before a folder may be measured again...
 MAX_INTERVAL = 120        # ...and the longest such wait
 COST_FACTOR = 20          # in between: this many times what the last scan took
 LEAST_FACTOR = 4          # and at least this many times, however long that is
-SPINNING_FACTOR = 50      # but always this many on a spinning disk: that is 2% of the time
-SPINNING_MAX_INTERVAL = 7 * 24 * 3600   # GLib can't wait for more than 49 days
+SPINNING_FACTOR = 50      # but this many on a spinning disk, so 2% of the time...
+SPINNING_MAX_INTERVAL = 3600   # ...or at most this, unless LEAST_FACTOR makes it more
+LONGEST_REST = 7 * 24 * 3600   # saved ones beyond this are damaged. GLib can't wait 50 days
+REST_FORMAT = "2"         # up to 1.3.5 rests had none, and could be far too long
 MAX_ENTRIES = 4096        # results remembered
 SAVE_DELAY = 3            # seconds from a new result to writing it to disk...
 SAVE_INTERVAL = 60        # ...and at least this long between writes
@@ -351,6 +382,9 @@ LOCAL_FS = DISK_FS | frozenset("iso9660 ramfs squashfs tmpfs udf".split())
 # These don't let on where on the disk a folder is, so measuring one makes a hard drive jump
 # to and fro for each folder inside. They are left alone there.
 SCATTERED_FS = frozenset("exfat msdos vfat".split())
+# What the mount table calls every disk that a program handles by way of FUSE: NTFS often, but
+# exFAT too. NTFS has real inode numbers.
+FUSE_DISK, FUSE_ORDERED = "fuseblk", frozenset(["ntfs"])
 
 # Nautilus sorts extension columns by comparing the text byte by byte. These
 # characters are invisible and in ascending byte order, so a fixed-width number
@@ -375,12 +409,13 @@ class Mounts:
     TTL = 1
 
     def __init__(self, source="/proc/self/mountinfo", sys_block="/sys/dev/block",
-                 sys_btrfs="/sys/fs/btrfs"):
+                 sys_btrfs="/sys/fs/btrfs", udev="/run/udev/data"):
         self.on_change = None
         self._real_at = 0
         self._source = open(source, "rb")
         self._sys = sys_block
         self._sys_btrfs = sys_btrfs
+        self._udev = udev
         self._load()
         # This is how the kernel says that something was mounted or unmounted.
         GLib.unix_fd_add_full(GLib.PRIORITY_HIGH, self._source.fileno(),
@@ -399,6 +434,7 @@ class Mounts:
         self._source.seek(0)
         self._table = self._parse(self._source.read())
         self._disks = {}
+        self._on_disk = {}  # device: the filesystem that udev found on it
         self._spins = None  # not looked yet
         self._found = {}    # directory: its row in the table
         self._real = {}     # directory: where it really is
@@ -466,7 +502,7 @@ class Mounts:
         parent, _, name = folder.rpartition("/")
         parent = self._follow(parent or "/")
         real = self._real[folder] = os.path.join(parent, name)   # also ends a circle of links
-        if self.is_local(real):
+        if self._may_read_link(real):
             try:
                 target = os.readlink(real)
             except OSError:
@@ -480,6 +516,13 @@ class Mounts:
             self._real[folder] = real
         return real
 
+    def _may_read_link(self, path):
+        """Whether that asks nothing of a server. In Fedora's Atomic versions the system is on an
+        overlay of that name, with links to the disks, such as /home. Others can be on a server."""
+        row = self._find(path)
+        return row[0] in LOCAL_FS or (row is self._table.get("/") and row[0] == "overlay"
+                                      and row[3].startswith("composefs"))
+
     def is_local(self, path):
         return self._find(path)[0] in LOCAL_FS
 
@@ -487,8 +530,21 @@ class Mounts:
         row = self._find(path)
         return row[0] in LOCAL_FS and not self._scattered(*row)
 
-    def _scattered(self, fstype, *where):
-        return fstype in SCATTERED_FS and self._disk(fstype, *where)[1]
+    def _scattered(self, fstype, identity, device, source):
+        return ((fstype in SCATTERED_FS or fstype == FUSE_DISK)
+                and self._disk(fstype, identity, device, source)[1]
+                and not (fstype == FUSE_DISK and self._udev_type(device) in FUSE_ORDERED))
+
+    def _udev_type(self, device):
+        """What is on that device as far as udev knows, or None."""
+        if device not in self._on_disk:
+            try:
+                with open(f"{self._udev}/b{device}", encoding="utf-8", errors="replace") as file:
+                    found = re.search("^E:ID_FS_TYPE=(.*)$", file.read(), re.MULTILINE)
+            except OSError:
+                found = None
+            self._on_disk[device] = found and found[1]
+        return self._on_disk[device]
 
     def is_mounted(self, path):
         return path in self._table
@@ -1013,8 +1069,9 @@ class Scanner:
                 self._finish(entry, None)
 
         def on_end(job):
+            was_running = job is disk.jobs[-1]
             disk.jobs.remove(job)
-            if spinning and disk.jobs:
+            if spinning and disk.jobs and was_running:
                 disk.jobs[-1].resume()
             self._ended(job)
             self._start(disk)
@@ -1354,7 +1411,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         been here all the time: another computer may have changed what is on it."""
         until, which = self._saved.rest(entry.path) or (0, "")
         seconds = until - self._since_boot()
-        if (0 < seconds <= SPINNING_MAX_INTERVAL and entry.identity
+        if (0 < seconds < LONGEST_REST and entry.identity
                 and which == self._which(entry, self._mounts.plugged_in(entry.real))):
             entry.next_scan = time.monotonic() + seconds
 
@@ -1364,7 +1421,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     @staticmethod
     def _which(entry, plugged_in):
-        return " ".join(map(str, (plugged_in, *entry.identity)))
+        return " ".join(map(str, (REST_FORMAT, plugged_in, *entry.identity)))
 
     @staticmethod
     def _changed_since(path, moment):

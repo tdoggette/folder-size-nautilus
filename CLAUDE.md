@@ -32,8 +32,8 @@ limits. Its "Development" section says why the code is as it is: read that befor
 - `make check` before every push. A fix comes with a test that was seen to fail without it.
   `STRESS=50` tries the random changes 50 times.
 - After a change to watching, scheduling or links, also run `bench.sh changes` and
-  `bench.sh shares` from `benchmark/`, in Nautilus 46, 48 and 50. The tests only have a
-  stand-in for Nautilus.
+  `bench.sh shares` from `benchmark/`, in Nautilus 46, 48, 50 and 51 (`SUITE=stonking`). The tests
+  only have a stand-in for Nautilus, but `tests/window.sh`, which GitHub runs, is the same as `changes`.
 - Have such a change read by a fresh reviewer, better two on different models, and then have
   the fixes read too. Most serious faults so far were found like that, not by the tests.
 - Publish new performance figures only from a full `bench.sh run` of the released file, on

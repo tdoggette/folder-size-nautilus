@@ -77,7 +77,7 @@ For other programs, `drive.sh` gives any command the same folders on the simulat
 sudo ./drive.sh /var/tmp/bench "python3 $PWD/order.py level mnt/home"
 ```
 
-For another Nautilus, put `SUITE=noble` (46) or `SUITE=resolute` (50) in front of `setup`,
+For another Nautilus, put `SUITE=noble` (46), `SUITE=resolute` (50) or `SUITE=stonking` (51) in front of `setup`,
 with another directory. Run one at a time.
 
 If `debootstrap` can't find Ubuntu 25.04, put

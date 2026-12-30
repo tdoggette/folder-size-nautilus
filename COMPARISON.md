@@ -190,7 +190,7 @@ Below is its version 1.2.0. Its development version has caught up with many smal
 | 10 | Other disks mounted inside a folder | included | included |
 | | **How it works** | | |
 | 11 | Where the measuring is done | separate processes at low priority | 4 threads inside Nautilus, starting no other programs |
-| 12 | Hard drives | read in stored order, one place at a time, at idle priority; then the folder rests for 50 times as long. exFAT and FAT are left alone | no special handling; measures exFAT and FAT too |
+| 12 | Hard drives | read in stored order, one place at a time, at idle priority; then the folder rests for 50 times as long, mostly up to an hour. exFAT and FAT are left alone | no special handling; measures exFAT and FAT too |
 | 13 | When you leave the folder | stops | carries on and saves the results |
 | 14 | While the column is hidden | measures nothing | still measures and saves the results |
 | | **Only in show-folder-size-nautilus** | | |

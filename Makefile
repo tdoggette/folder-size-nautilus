@@ -3,7 +3,7 @@ PYTHON ?= python3
 check:
 	$(PYTHON) -m pytest -q tests
 	shellcheck install.sh
-	cd benchmark && shellcheck -x bench.sh session.sh products.sh drive.sh
+	cd benchmark && shellcheck -x bench.sh session.sh products.sh drive.sh ../tests/window.sh
 
 # What CHANGELOG.md says about VERSION, for the release on GitHub. Fails if that isn't
 # the version in folder_size.py, or has no entry.

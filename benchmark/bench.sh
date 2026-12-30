@@ -8,7 +8,7 @@
 #   bench.sh fetch        get the other extensions, next to this repository or in $EXTENSIONS
 #   bench.sh check DIR    compare the simulated drive with what it should do
 # REPEATS=1 makes "run" shorter. SEED=... gives "setup" other folders,
-# SUITE=noble or resolute another Nautilus: 46 or 50.
+# SUITE=noble, resolute or stonking another Nautilus: 46, 50 or 51.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/products.sh"

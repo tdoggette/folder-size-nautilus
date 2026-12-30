@@ -4,6 +4,22 @@ What changed for people who use this. The newest version is first. To update, ru
 [install command](README.md#install) again. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.3.6 (2026-12-30)
+
+### Fixed
+- On Fedora Silverblue, Bazzite and others like them, nothing in the home folder was measured since 1.3.5 if it was opened
+  as `/home/...`. This was tried with a copy of how disks are set up there, not on such a system.
+- On hard drives, a folder could keep an old size many times longer than it should. If another folder was opened while it
+  was being measured, the wait for that one counted as work, and the rest afterwards is 50 times as long.
+- Measuring backups in which most files are hard links takes less memory.
+- exFAT hard drives are also left alone if they are connected by an older driver, which makes them look like NTFS.
+
+### Changed
+- Tried on Nautilus 51 too. Nothing had to be changed for it.
+- On hard drives, a folder that took long to measure now rests for an hour, not for up to a week. Only
+  if measuring took over 15 minutes is it longer. So old sizes are replaced sooner, and the drive is read more often
+  if such a folder keeps changing while you look at it, or you open it again after that. After this update, each folder on a hard drive is measured once more.
+
 ## 1.3.5 (2026-12-30)
 
 ### Removed

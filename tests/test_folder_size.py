@@ -85,6 +85,36 @@ def test_links_are_followed_but_not_into_a_share(mounts, monkeypatch):
         assert mounts.real(path) == real   # remembered
 
 
+@pytest.mark.parametrize("root, followed", [
+    ("overlay composefs", True), ("overlay composefs:123", True), ("ext4 /dev/sda2", True),
+    ("overlay overlayroot", False), ("nfs4 server:/root", False)])   # these can be on a server
+def test_home_behind_a_link_in_the_system(tmp_path, monkeypatch, root, followed):
+    """Fedora Silverblue and others like it: the system is an overlay, and /home a link."""
+    (tmp_path / "mounts").write_text(
+        f"1 0 0:30 / / ro - {root} ro\n"
+        "2 1 8:3 /root/ostree/deploy/fedora/var /var rw - btrfs /dev/sda3 rw\n"
+        "3 2 8:3 /home /var/home rw - btrfs /dev/sda3 rw\n"
+        "4 3 0:40 / /var/home/me/merged rw - overlay overlay rw\n")
+    links = {"/home": "var/home"}
+    asked = []
+
+    def readlink(path):
+        asked.append(path)
+        if path not in links:
+            raise OSError
+        return links[path]
+
+    monkeypatch.setattr(os, "readlink", readlink)
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    real = "/var/home/me/x" if followed else "/home/me/x"
+    assert mounts.locate("/home/me/x") == real and mounts.is_measured(real) == followed
+    assert bool(asked) == followed   # a server isn't asked
+    assert not mounts.is_measured("/usr/x") or root.startswith("ext4")
+    asked.clear()
+    assert mounts.real("/var/home/me/merged/x") == "/var/home/me/merged/x"
+    assert not any(path.startswith("/var/home/me/merged") for path in asked)
+
+
 def test_shares_are_recognised(mounts):
     assert mounts.others_inside("/home") == ["/home/me/nas", "/home/me/cloud"]
     assert mounts.others_inside("/home/me/nas") == []
@@ -93,9 +123,8 @@ def test_shares_are_recognised(mounts):
 @pytest.mark.parametrize("fstype", [
     "nfs", "nfs4", "cifs", "smb3", "ceph", "fuse.sshfs", "fuse.rclone", "fuse.gvfsd-fuse", "lustre",
     "autofs", "overlay", "fuse.mergerfs", "fuse.gocryptfs", "ecryptfs", "one of next year"])
-def test_only_what_is_known_to_be_a_disk_here_is_measured(tmp_path, monkeypatch, fstype):
+def test_only_what_is_known_to_be_a_disk_here_is_measured(tmp_path, fstype):
     """The others are on a server, or can be."""
-    monkeypatch.setattr(fs, "LOCAL_FS", fs.LOCAL_FS - {"overlay"})   # see conftest.py
     (tmp_path / "mounts").write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         f"2 1 0:9 / /x rw - {fstype.replace(' ', '_')} server:/x rw\n")
@@ -112,6 +141,23 @@ def test_exfat_is_left_alone_only_on_a_spinning_disk(mounts, tmp_path):
     (tmp_path / "devices/disk3/queue/rotational").write_text("0\n")
     mounts._load()
     assert mounts.is_measured("/home/me/My Disk/x")
+
+
+@pytest.mark.parametrize("found, measured", [("ntfs", True), ("exfat", False), (None, False)])
+def test_exfat_by_way_of_fuse_is_left_alone_too(mounts, tmp_path, found, measured):
+    """The mount table calls it the same as NTFS, but udev knows."""
+    source = mounts._source.name
+    with open(source, "wb") as file:
+        file.write(MOUNTINFO.replace(b"exfat", b"fuseblk"))
+    if found:
+        (tmp_path / "b8:3").write_text(f"S:disk/by-id/x\nE:ID_FS_TYPE={found}\nE:ID_FS_USAGE=x\n")
+    mounts = fs.Mounts(source, tmp_path / "block", udev=tmp_path)
+    disk = "/home/me/My Disk"
+    assert mounts.is_measured(disk + "/x") == measured
+    assert mounts.disks_inside("/home/me") == ([disk] if measured else [])
+    (tmp_path / "devices/disk3/queue/rotational").write_text("0\n")
+    mounts._load()
+    assert mounts.is_measured(disk + "/x")
 
 
 def test_a_spinning_disk_mounted_inside_is_spared_too(mounts):

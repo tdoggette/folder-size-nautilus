@@ -30,10 +30,10 @@ say() { echo "$PRODUCT $DISK $SET $KIND $*"; }
 now() { python3 -c 'import time; print(time.monotonic())'; }
 start() { nautilus "$R/empty" > "$R/log" 2>&1 & pid=$!; sleep 2.5; }
 quit() { timeout 5 nautilus -q; wait $pid; }
-open_folder() {
+open_folder() {   # with "--new-window", as Nautilus 51 makes a tab otherwise
     now > "$R/opened"
     mv "$R/opened" "$P_OUT.opened"
-    nautilus "$FOLDER" > /dev/null 2>&1
+    nautilus "$@" "$FOLDER" > /dev/null 2>&1
 }
 # In hundredths of a second, with the processes it has waited for.
 processor() { cut -d')' -f2 /proc/$pid/stat | awk '{print $12+$13+$14+$15}'; }
@@ -145,7 +145,7 @@ changes) # whether the size of one folder stays right. Only for this extension
     }
     mkdir -p "$d/deep" "$FOLDER/beside"
     truncate -s 1000 "$d/a"
-    start; open_folder; sleep 5; expect 1.0 "a new folder"
+    start; open_folder --new-window; sleep 5; expect 1.0 "a new folder"
     rm -r "$d"; mkdir "$d"; truncate -s 3000 "$d/a"
     sleep 4; expect 3.0 "deleted and made again"
     truncate -s 5000 "$d/a"; sleep 4; expect 5.0 "changed after that"
@@ -163,6 +163,7 @@ changes) # whether the size of one folder stays right. Only for this extension
     view() {   # view WINDOW list|grid
         local key=ctrl+1
         [ "$2" = grid ] && key=ctrl+2
+        [ -n "$1" ] || say "WRONG: a window is missing"
         xdotool windowfocus --sync "$1" key $key; sleep 1
         [ "$(gsettings get org.gnome.nautilus.preferences default-folder-viewer)" = \
             "$([ "$2" = grid ] && echo "'icon-view'" || echo "'list-view'")" ] ||
