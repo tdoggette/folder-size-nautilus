@@ -1,0 +1,73 @@
+# bench.sh shares, 29 December 2026, folder_size.py 1.3.5 (164f993e71a3160b)
+# Nautilus 48.0
+folder-size-nautilus - share share {"t": {"first": 6.348, "half": 6.348, "all": 6.348}, "gap": 0.05, "shown": 11}
+folder-size-nautilus - share share server_was_asked=478
+folder-size-nautilus - share dead {"t": {"first": 0.185, "half": 0.185, "all": 0.185}, "gap": 0.058, "shown": 11}
+folder-size-nautilus - share dead server_was_asked=478
+folder-size-nautilus - share inside {"/live/inside-3449/plain":"5.0\u00a0MB","/live/inside-3449/withshare":"5.0\u00a0MB"}
+folder-size-nautilus - share inside server_was_asked=3
+show-folder-size-nautilus - share share {"t": {"first": 0.187, "half": 0.187}, "gap": 0.057, "shown": 10}
+show-folder-size-nautilus - share share server_was_asked=1110
+show-folder-size-nautilus - share dead {"t": {"first": 0.205, "half": 0.205}, "gap": 0.045, "shown": 10}
+show-folder-size-nautilus - share dead server_was_asked=1110
+show-folder-size-nautilus - share inside {"/live/inside-23625/plain":"5.0\u00a0MB","/live/inside-23625/withshare":"106.0\u00a0MB"}
+show-folder-size-nautilus - share inside server_was_asked=622
+foldersize - share share {"t": {"first": 0.346, "half": 0.346}, "gap": 0.047, "shown": 10}
+foldersize - share share server_was_asked=738
+foldersize - share dead {"t": {"first": 0.199, "half": 0.243}, "gap": 0.042, "shown": 10}
+foldersize - share dead server_was_asked=738
+foldersize - share inside {"/live/inside-3597/plain":"\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u2062\u200b\u200b\u200b\u200b\u200b\u200b4.8MiB","/live/inside-3597/withshare":"\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u2062\u200b\u200b\u200b\u200b\u200b\u200b4.8MiB"}
+foldersize - share inside server_was_asked=4
+nautilus-folder-size - share share {"t": {"first": 0.197, "half": 0.197, "all": 0.247}, "gap": 0.05, "shown": 11}
+nautilus-folder-size - share share server_was_asked=780
+nautilus-folder-size - share dead {"t": {"first": 0.191, "half": 0.191, "all": 0.232}, "gap": 0.045, "shown": 11}
+nautilus-folder-size - share dead server_was_asked=780
+nautilus-folder-size - share inside {"/live/inside-16931/plain":"4.10KB","/live/inside-16931/withshare":"4.10KB"}
+nautilus-folder-size - share inside server_was_asked=4
+nautilus-all-folder-size-calculation - share share {"t": {"first": 0.178, "half": 0.178, "all": 0.178}, "gap": 0.044, "shown": 11}
+nautilus-all-folder-size-calculation - share share server_was_asked=830
+nautilus-all-folder-size-calculation - share dead {"t": {"first": 0.198, "half": 0.198, "all": 0.198}, "gap": 0.061, "shown": 11}
+nautilus-all-folder-size-calculation - share dead server_was_asked=830
+nautilus-all-folder-size-calculation - share inside {"/live/inside-27251/plain":"4MB","/live/inside-27251/withshare":"4MB"}
+nautilus-all-folder-size-calculation - share inside server_was_asked=378
+none - share share {"t": {}, "gap": 0.047, "shown": 0}
+none - share share server_was_asked=478
+none - share dead {"t": {}, "gap": 0.054, "shown": 0}
+none - share dead server_was_asked=478
+none - share inside 
+none - share inside server_was_asked=3
+folder-size-nautilus - pub smb {"t": {"first": 0.179}, "gap": 0.046, "shown": 1}
+show-folder-size-nautilus - pub smb {"t": {}, "gap": 0.06, "shown": 0}
+foldersize - pub smb {"t": {"first": 0.271, "half": 0.271}, "gap": 0.049, "shown": 3}
+nautilus-folder-size - pub smb {"t": {}, "gap": 0.053, "shown": 0}
+nautilus-all-folder-size-calculation - pub smb {"t": {}, "gap": 0.066, "shown": 0}
+none - pub smb {"t": {}, "gap": 0.05, "shown": 0}
+# Nautilus 50.0
+folder-size-nautilus - share share {"t": {"first": 0.145}, "gap": 0.021, "shown": 1}
+folder-size-nautilus - share share server_was_asked=77
+folder-size-nautilus - share dead {"t": {"first": 0.148}, "gap": 0.022, "shown": 1}
+folder-size-nautilus - share dead server_was_asked=77
+folder-size-nautilus - share inside {"/live/inside-10718/withshare":"5.0\u00a0MB","/live/inside-10718/plain":"5.0\u00a0MB"}
+folder-size-nautilus - share inside server_was_asked=3
+nautilus-foldersize - share share {"t": {}, "gap": 0.107, "shown": 0}
+nautilus-foldersize - share share server_was_asked=77
+nautilus-foldersize - share dead {"t": {}, "gap": 0.1, "shown": 0}
+nautilus-foldersize - share dead server_was_asked=77
+nautilus-foldersize - share inside {"/live/inside-6031/withshare":"4.0\u00a0KiB","/live/inside-6031/plain":"4.0\u00a0KiB"}
+nautilus-foldersize - share inside server_was_asked=4
+nautilus-extensions-pack - share share {"t": {}, "gap": 0.046, "shown": 0}
+nautilus-extensions-pack - share share server_was_asked=157
+nautilus-extensions-pack - share dead {"t": {}, "gap": 0.024, "shown": 0}
+nautilus-extensions-pack - share dead server_was_asked=157
+nautilus-extensions-pack - share inside {"/live/inside-27180/plain":"5.0MB","/live/inside-27180/withshare":"5.0MB"}
+nautilus-extensions-pack - share inside server_was_asked=4
+none - share share {"t": {}, "gap": 0.022, "shown": 0}
+none - share share server_was_asked=77
+none - share dead {"t": {}, "gap": 0.021, "shown": 0}
+none - share dead server_was_asked=77
+none - share inside 
+none - share inside server_was_asked=3
+folder-size-nautilus - pub smb {"t": {"first": 0.14}, "gap": 0.013, "shown": 1}
+nautilus-foldersize - pub smb {"t": {}, "gap": 0.089, "shown": 0}
+nautilus-extensions-pack - pub smb {"t": {}, "gap": 0.023, "shown": 0}
+none - pub smb {"t": {}, "gap": 0.021, "shown": 0}

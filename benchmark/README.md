@@ -1,7 +1,7 @@
 # Benchmark
 
-Everything behind the comparison in the [main README](../README.md#performance), so that
-anyone can check it, find fault with it or beat it. None of this is installed with the
+Everything behind the comparison in the [main README](../README.md#compared-with-the-others)
+and the [full comparison](../COMPARISON.md), so that anyone can check it, find fault with it or beat it. None of this is installed with the
 extension.
 
 If you work on show-folder-size-nautilus, or another extension like these: welcome.
@@ -20,7 +20,7 @@ drive.
 |---|---|---|
 | **Sort a whole level, not one directory** (the question in `show-folder-size-index`) | Home folder, cold hard drive: 35 s as listed, 31 s sorted by directory, **4 s** by level. [order.py](order.py) has all three | In the indexer: finish one depth of the tree before the next, and sort all of it by inode number. The extension can't, as GIO picks the order itself; that would need your own walk outside Nautilus's process |
 | **Idle disk priority for each worker thread** | Another program gets 84 to 86 reads a second instead of 45; alone it gets 86. GIO's reads count as the thread's. [priority.py](priority.py) | One system call at the start of each thread, no process. The catch: while something else keeps the drive busy, sizes may not come at all |
-| **Stop while the column is hidden** | Row 28 of the main table | You check for lists, but not whether one shows the column: `default-visible-columns`, and for single folders `metadata::nautilus-list-view-visible-columns`. See `ColumnVisibility` in `folder_size.py` |
+| **Stop while the column is hidden** | Row 28 of the [full table](../COMPARISON.md#in-nautilus-48) | You check for lists, but not whether one shows the column: `default-visible-columns`, and for single folders `metadata::nautilus-list-view-visible-columns`. See `ColumnVisibility` in `folder_size.py` |
 | **Stop when a folder is left or its window closed** | Row 24. Nautilus doesn't tell of a closed window, so we look once a second whether its file objects still exist | A cancellable for `measure_disk_usage`, and weak references in `_rows`: strong ones keep the objects alive |
 
 If you stop measurements, make sure that something remembers them. Ours stayed at "…" when a folder was
@@ -46,26 +46,29 @@ It also needs `debootstrap`, `gcc`, `pkg-config`, the headers of libfuse3, `fio`
 
 ```bash
 git clone https://github.com/tdoggette/folder-size-nautilus
-git clone https://github.com/doggylover314/show-folder-size-nautilus
-git -C show-folder-size-nautilus checkout 3296e26   # 1.2.0, the version in the results
 cd folder-size-nautilus/benchmark
+sudo ./bench.sh fetch   # the other extensions, in the versions of the results, next to this folder
 sudo ./bench.sh setup /var/tmp/bench
 sudo ./bench.sh run /var/tmp/bench
 ```
 
-`run` takes about 50 minutes, or a third of that with `REPEATS=1`. `SEED=anything`
-with `setup` makes different folders. To measure other versions, point `FOLDER_SIZE` or
+`run` takes about 25 minutes for each extension, or a third of that with `REPEATS=1`. `SEED=anything`
+with `setup` makes different folders. In Nautilus 50 use
+`PRODUCTS="folder-size-nautilus show-folder-size-nautilus nautilus-foldersize nautilus-extensions-pack"`, with `fetch` too,
+and in 48 leave out `nautilus-foldersize`, which jams there. `PRODUCTS="folder-size-nautilus foldersize"` measures only those,
+and `EXTENSIONS=/some/folder` puts the others there. To measure other versions, change the commit in
+[products.sh](products.sh), or point `FOLDER_SIZE` or
 `SHOW_FOLDER_SIZE` at the extension's file
 (`sudo SHOW_FOLDER_SIZE=... ./bench.sh run ...`). To add another
-extension, see [products.sh](products.sh).
+extension, see [products.sh](products.sh) too.
 
 ```bash
 sudo ./bench.sh one /var/tmp/bench folder-size-nautilus hdd home full 40   # one measurement
 sudo ./bench.sh shares /var/tmp/bench      # network shares
 sudo ./bench.sh changes /var/tmp/bench     # does a size stay right while things change?
 sudo ./bench.sh check /var/tmp/bench       # is the simulated drive behaving?
-python3 table.py results/1.3.1.txt            # the main README's table
-python3 table.py --details results/1.3.1.txt  # with the spread of every measurement
+python3 table.py results/1.3.5-nautilus-48.txt            # a table of the full comparison
+python3 table.py --details results/1.3.5-nautilus-48.txt  # with the spread of every measurement
 ```
 
 For other programs, `drive.sh` gives any command the same folders on the simulated drive:
@@ -95,18 +98,18 @@ The 30 rows follow a rule, so that nobody picks them:
    time for every kind of folder, while hidden and while something keeps changing, and
    memory.
 
-The folders are new to both programs. They are made from a seed, and the published run uses
-the ID of the commit that is folder-size-nautilus 1.3.0. It was fixed before work on 1.3.1
-began, and no version had seen that disk before.
+The folders are new to all programs. They are made from a seed, and the published runs use
+the ID of the first commit of folder-size-nautilus 1.3.5. The later ones only mended faults, and no version had
+been measured on those disks before.
 
-Nautilus 48.0 runs in an Ubuntu 25.04 sandbox on a virtual screen, in list view, with the
+Nautilus 48.0 runs in an Ubuntu 25.04 sandbox, and 50.0 in one with 26.04, on a virtual screen, in list view, with the
 column on. Every measurement starts a new Nautilus with new settings and an empty cache of
 sizes. The disk cache is emptied, then the programs are read back in, so only the
 folders are cold. Products take turns, and every other round goes in reverse order.
 
 | Kind | What it does |
 |---|---|
-| `full` | Opens the folder and notes when the first, half and all of the sizes show, and the longest time Nautilus's main loop stood still. Then restarts Nautilus (`again`), at least 15 s after opening the folder, so that both have saved their sizes. The disk cache isn't emptied for that. |
+| `full` | Opens the folder and notes when the first, half and all of the sizes show, and the longest time Nautilus's main loop stood still. Then restarts Nautilus (`again`), at least 15 s after opening the folder, so that all have saved their sizes. The disk cache isn't emptied for that. |
 | `loaded` | `full` while a loop runs on every processor core. |
 | `cost` | Processor time in 20 s (`cpu`, in 1/100 s, helper processes included) and disk reads. |
 | `busy` | Random 4 kB reads per second that `fio` gets for 6 s, from when the home folder is opened. |
@@ -152,7 +155,7 @@ firmware.
 
 ## What to be careful about
 
-- **Three runs, one virtual machine, one Nautilus version.** Differences below about
+- **Three runs, one virtual machine.** Differences below about
   0.1 s mean nothing.
 - **The folders are invented.** How scattered the files are decides much on a hard
   drive.
@@ -179,6 +182,11 @@ Pitfalls, in case they save you time:
 
 ## Results
 
-[results/1.3.1.txt](results/1.3.1.txt) has every measurement behind the main README, with
-checksums of both extensions. A line is product, disk, folder, kind and values. `none` is
-Nautilus without an extension.
+| | |
+|---|---|
+| [1.3.5-nautilus-48.txt](results/1.3.5-nautilus-48.txt), [1.3.5-nautilus-50.txt](results/1.3.5-nautilus-50.txt) | Every measurement behind the comparison, with checksums of all extensions |
+| [1.3.5-shares.txt](results/1.3.5-shares.txt) | What `shares` showed for all of them |
+| [1.3.4-checks.txt](results/1.3.4-checks.txt) | Behind the note to show-folder-size-nautilus above |
+| [1.3.1.txt](results/1.3.1.txt) | The comparison before this one, with show-folder-size-nautilus only |
+
+A line is product, disk, folder, kind and values. `none` is Nautilus without an extension.

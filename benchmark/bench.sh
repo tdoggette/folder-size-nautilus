@@ -1,17 +1,18 @@
 #!/bin/bash
 # Compares Nautilus extensions that show folder sizes. See README.md. Needs root.
 #   bench.sh setup DIR    make the sandbox and the test disks (about 3 minutes)
-#   bench.sh run DIR      all measurements, to DIR/results.txt (about 50 minutes)
+#   bench.sh run DIR      all measurements, to DIR/results.txt (about 25 minutes for each extension)
 #   bench.sh shares DIR   network share checks, to the screen (about 3 minutes)
 #   bench.sh changes DIR  whether a size stays right in a real window (100 seconds)
 #   bench.sh one DIR PRODUCT ssd|hdd SET KIND SECONDS   a single measurement
-#   bench.sh fetch DIR    get the other extensions, next to this repository or in $EXTENSIONS
+#   bench.sh fetch        get the other extensions, next to this repository or in $EXTENSIONS
 #   bench.sh check DIR    compare the simulated drive with what it should do
 # REPEATS=1 makes "run" shorter. SEED=... gives "setup" other folders,
 # SUITE=noble or resolute another Nautilus: 46 or 50.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/products.sh"
+[ "${1:-}" = fetch ] && set -- fetch "$HERE"   # needs no directory
 if [ "$(id -u)" != 0 ] || [ $# -lt 2 ]; then
     sed -n '2,11s/^# \?//p' "$0"
     exit 1
@@ -202,7 +203,7 @@ run() {
             [ "$disk" = hdd ] && home=40
             for p in $products; do
                 go "$p" $disk home full $home
-                go "$p" $disk many full 12
+                go "$p" $disk many full $((home > 12 ? home : 12))
                 go "$p" $disk large full 6
             done
         done

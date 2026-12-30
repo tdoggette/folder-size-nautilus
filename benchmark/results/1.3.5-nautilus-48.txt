@@ -139,8 +139,6 @@ nautilus-folder-size ssd large cost cpu=149 reads=2372
 nautilus-folder-size ssd home memory peak=190.2
 nautilus-folder-size ssd home busy other=31704
 nautilus-folder-size ssd home busy {"t": {"first": 0.278, "half": 0.422, "all": 1.025}, "gap": 0.056, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 nautilus-folder-size hdd home busy other=6
 nautilus-folder-size hdd home busy {"t": {"first": 1.182, "half": 4.34}, "gap": 0.068, "shown": 19}
 nautilus-folder-size ssd live live shallow delay=never
@@ -154,8 +152,6 @@ nautilus-all-folder-size-calculation ssd large cost cpu=146 reads=2372
 nautilus-all-folder-size-calculation ssd home memory peak=191.1
 nautilus-all-folder-size-calculation ssd home busy other=40224
 nautilus-all-folder-size-calculation ssd home busy {"t": {"first": 1.052, "half": 1.052, "all": 1.052}, "gap": 0.836, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 nautilus-all-folder-size-calculation hdd home busy other=42
 nautilus-all-folder-size-calculation hdd home busy 
 nautilus-all-folder-size-calculation hdd home busy error: Nautilus had to be killed
@@ -185,13 +181,9 @@ show-folder-size-nautilus ssd home loaded {"t": {"first": 0.574, "half": 0.615, 
 foldersize hdd home leave before=821 after=871
 foldersize ssd many hidden cpu=291 reads=2591 columns_['name','size']
 foldersize ssd home loaded {"t": {"first": 0.348, "half": 0.348, "all": 1.294}, "gap": 0.082, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 nautilus-folder-size hdd home leave before=835 after=1035
 nautilus-folder-size ssd many hidden cpu=768 reads=2789 columns_['name','size']
 nautilus-folder-size ssd home loaded {"t": {"first": 0.336, "half": 0.512, "all": 1.322}, "gap": 0.114, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 nautilus-all-folder-size-calculation hdd home leave before=825 after=992
 nautilus-all-folder-size-calculation hdd home leave error: Nautilus had to be killed
 nautilus-all-folder-size-calculation ssd many hidden cpu=148 reads=3332 columns_['name','size']
@@ -328,8 +320,6 @@ foldersize ssd large cost cpu=102 reads=2372
 foldersize ssd home memory peak=192.1
 foldersize ssd home busy other=36933
 foldersize ssd home busy {"t": {"first": 0.238, "half": 0.313, "all": 0.839}, "gap": 0.051, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 foldersize hdd home busy other=6
 foldersize hdd home busy {"t": {"first": 1.261, "half": 2.31}, "gap": 0.091, "shown": 19}
 foldersize ssd live live shallow delay=never
@@ -343,8 +333,6 @@ show-folder-size-nautilus ssd large cost cpu=120 reads=2372
 show-folder-size-nautilus ssd home memory peak=192.6
 show-folder-size-nautilus ssd home busy other=36336
 show-folder-size-nautilus ssd home busy {"t": {"first": 0.239, "half": 0.295, "all": 0.821}, "gap": 0.062, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 show-folder-size-nautilus hdd home busy other=10
 show-folder-size-nautilus hdd home busy {"t": {"first": 1.538, "half": 4.159}, "gap": 0.083, "shown": 19}
 show-folder-size-nautilus ssd live live shallow delay=1.04
@@ -375,8 +363,6 @@ nautilus-all-folder-size-calculation ssd home loaded {"t": {"first": 1.912, "hal
 nautilus-folder-size hdd home leave before=882 after=1033
 nautilus-folder-size ssd many hidden cpu=769 reads=2752 columns_['name','size']
 nautilus-folder-size ssd home loaded {"t": {"first": 0.519, "half": 0.66, "all": 1.399}, "gap": 0.116, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 foldersize hdd home leave before=858 after=204
 foldersize ssd many hidden cpu=284 reads=2591 columns_['name','size']
 foldersize ssd home loaded {"t": {"first": 0.5, "half": 0.549, "all": 1.438}, "gap": 0.118, "shown": 22}
@@ -521,8 +507,6 @@ nautilus-folder-size ssd large cost cpu=115 reads=2372
 nautilus-folder-size ssd home memory peak=191.5
 nautilus-folder-size ssd home busy other=37977
 nautilus-folder-size ssd home busy {"t": {"first": 0.245, "half": 0.36, "all": 0.885}, "gap": 0.062, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 nautilus-folder-size hdd home busy other=6
 nautilus-folder-size hdd home busy {"t": {"first": 1.066, "half": 4.267}, "gap": 0.055, "shown": 19}
 nautilus-folder-size ssd live live shallow delay=never
@@ -536,8 +520,6 @@ nautilus-all-folder-size-calculation ssd large cost cpu=131 reads=2372
 nautilus-all-folder-size-calculation ssd home memory peak=191.2
 nautilus-all-folder-size-calculation ssd home busy other=42222
 nautilus-all-folder-size-calculation ssd home busy {"t": {"first": 0.986, "half": 0.986, "all": 0.986}, "gap": 0.802, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 nautilus-all-folder-size-calculation hdd home busy other=41
 nautilus-all-folder-size-calculation hdd home busy 
 nautilus-all-folder-size-calculation hdd home busy error: Nautilus had to be killed
@@ -567,13 +549,9 @@ show-folder-size-nautilus ssd home loaded {"t": {"first": 0.391, "half": 0.464, 
 foldersize hdd home leave before=875 after=993
 foldersize ssd many hidden cpu=244 reads=2557 columns_['name','size']
 foldersize ssd home loaded {"t": {"first": 0.372, "half": 0.424, "all": 1.107}, "gap": 0.082, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 nautilus-folder-size hdd home leave before=909 after=1039
 nautilus-folder-size ssd many hidden cpu=773 reads=2935 columns_['name','size']
 nautilus-folder-size ssd home loaded {"t": {"first": 0.481, "half": 0.598, "all": 1.372}, "gap": 0.104, "shown": 22}
-mount: /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk: /dev/loop0 already mounted on /tmp/claude-0/s/078043908215/scratchpad/c48/root/disk.
-       dmesg(1) may have more information after failed mount system call.
 nautilus-all-folder-size-calculation hdd home leave before=824 after=1003
 nautilus-all-folder-size-calculation hdd home leave error: Nautilus had to be killed
 nautilus-all-folder-size-calculation ssd many hidden cpu=144 reads=3332 columns_['name','size']
@@ -610,4 +588,3 @@ nautilus-all-folder-size-calculation ssd home loaded {"t": {"first": 1.934, "hal
 | 28 | SSD | 2,000 small folders, column hidden: processor time added | 0.10 s | 2.02 s | 1.47 s | 6.32 s | 0.11 s |
 | 29 | SSD | A file inside changing 10 times a second for 20 s: processor time added | 0.29 s | 0.00 s | 0.00 s | 0.00 s | 0.00 s |
 | 30 | SSD | Home folder: most memory added, helper processes included | 32 MB | 21 MB | 20 MB | 20 MB | 19 MB |
-umount: /tmp/claude-0/s/078043908215/scratchpad/c48/drive: target is busy.
