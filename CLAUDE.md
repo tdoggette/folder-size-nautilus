@@ -8,6 +8,13 @@ limits. Its "Development" section says why the code is as it is: read that befor
 
 ## What the owner has decided
 
+- The aim is a highly polished project whose last version never needs another: whoever has it
+  never has to think about it again. That version isn't expected soon. The owner is the user for
+  now; having no other users is no reason to do less.
+- So, when weighing what a review finds: a size that looks exact but isn't comes first, and so does a
+  document that says something else than the code does. Whatever depends on how Nautilus works
+  inside must fail towards measuring less or showing Nautilus's own text, never towards a wrong
+  size or a busy disk. A way to deliver updates, and more speed, matter little.
 - It does one thing. Only Nautilus, 43 and later. In order: correct, simple, fast, light.
 - One installed file, one command to install, one to remove, and nothing left behind. No
   packages, no scan at login, and no more than 4,096 saved sizes.
