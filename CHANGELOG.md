@@ -4,6 +4,17 @@ What changed for people who use this. The newest version is first. To update, ru
 [install command](README.md#install) again. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.3.7 (2026-12-31)
+
+### Fixed
+- If a disk was mounted in two places inside a folder, and folders inside it were shown too, that disk could count
+  twice in the folder's size, and stay that way.
+- After an update, sizes could have been wrong until Nautilus was restarted, if the new version worked differently inside.
+  That hasn't happened with this one. From now on nothing is measured until then: sizes already known stay, and new folders show `?`.
+- If the install command was run in a folder that holds a copy of this project, it installed that copy instead of the
+  latest release.
+- The README says more exactly how long large folders rest on an SSD, and which disks inside a folder aren't counted.
+
 ## 1.3.6 (2026-12-30)
 
 ### Fixed

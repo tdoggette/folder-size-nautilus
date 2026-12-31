@@ -74,9 +74,9 @@ has_bindings || fail "this needs Nautilus 43 or later"
 mkdir -p "$folder"
 new=$(mktemp "$folder/.folder_size.XXXXXX")
 trap 'rm -f "$new"' EXIT
-here=$(dirname "$0")
-if [ -f "$here/install.sh" ] && [ -f "$here/folder_size.py" ]; then
-    cp "$here/folder_size.py" "$new"
+local=$(dirname "$0")/folder_size.py
+# When this is piped into sh, whatever is in the current folder has nothing to do with it.
+if [ "$(basename "$0")" = install.sh ] && [ -f "$local" ]; then cp "$local" "$new"
 elif command -v curl >/dev/null; then curl -fsSL "$url" -o "$new"
 else wget -qO "$new" "$url"
 fi

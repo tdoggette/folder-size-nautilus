@@ -19,6 +19,8 @@ import time
 from itertools import chain
 from stat import S_IFDIR, S_IFLNK, S_IFMT, S_IFREG
 
+__version__ = "1.3.7"
+
 FIRST_LOOK = 50           # folders with fewer things inside than this are finished first,
 SECOND_LOOK = 500         # and then those with fewer than this
 SHARE = 2000              # things a process looks at before it hands back what is left
@@ -297,7 +299,11 @@ def note_pause(*_args):
     Walk.resumed = time.monotonic()
 
 
-def main(limit, workers, skipped, included, *paths):
+def main(version, limit, workers, skipped, included, *paths):
+    # After an update, Nautilus goes on with the old extension until it is restarted, but this
+    # is the new file. If they disagreed about what follows, sizes could be wrong.
+    if version != __version__:
+        return
     os.nice(NICENESS)
     if int(workers) == 1:   # only on a spinning disk are there pauses
         import signal   # this takes a third of the time that Python needs to start
@@ -330,8 +336,6 @@ import signal  # noqa: E402
 import struct  # noqa: E402
 
 from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
-
-__version__ = "1.3.6"
 
 # All extensions share these names, and the provider class's name, so they must
 # be unique. COLUMN is saved in the user's settings: changing it hides the column.
@@ -1082,7 +1086,7 @@ class Scanner:
         skip = set()
         for entry in entries:
             skip.update(self._mounts.others_inside(entry.real))
-        command = [*self._command,
+        command = [*self._command, __version__,
                    str(self.max_directories), "1" if spinning else str(WORKERS),
                    str(len(skip)), str(len(include)),
                    *skip, *include, *(entry.real for entry in entries)]

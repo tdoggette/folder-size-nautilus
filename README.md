@@ -51,11 +51,11 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 | `≥ 1.2 GB` | Part of the folder can't be read, so the real total may be larger. |
 | `…` | Being measured for the first time. |
 | as in the Size column, such as `12 items` or `—` | Not measured: a link, a system folder such as `/proc`, anything on a network drive, or a folder on a hard drive with exFAT or FAT. |
-| `?` | Measuring failed and no earlier size is known, or the folder has gone. |
+| `?` | Measuring failed and no earlier size is known, or the folder has gone. Also for new folders after an update, until you restart Nautilus. |
 
 This is the size of the files' contents, not the disk space they occupy. Other local
-disks mounted inside a folder are included; network shares mounted inside a local one
-are not.
+disks mounted inside a folder are included. Not included, and not marked, are network shares, hard drives with exFAT
+or FAT, disk images such as ISO files, and folders kept in memory (`tmpfs`).
 
 ## Limits
 
@@ -65,7 +65,8 @@ are not.
 - **Slow folders.** After a folder was measured it rests before it is measured again, even if you click or
   press F5. The last size stays visible meanwhile, and nothing marks it as old.
   - On an SSD: 2 seconds if measuring took a tenth of a second, 20 seconds if it took 1 second, 2 minutes if it took 6 to 30
-    seconds, and beyond that 4 times as long as it took.
+    seconds, and beyond that 4 times as long as it took. Large folders are measured by up to 4 processes at once, and
+    their times are added up: such a folder can rest up to 4 times as long as you would think from how long you waited.
   - On a hard drive 50 times as long as it took, to spare the drive: 50 seconds for 1 second, and an hour for
     72 seconds or more. Only if measuring took over 15 minutes is it longer: 4 times as long as that. So a very large folder that
     keeps changing while you look at it can keep the drive busy for up to a fifth of the time. If other programs
@@ -122,7 +123,7 @@ following its own instructions, on 30 December 2026.
 
 | | In short | Good if you want |
 |---|---|---|
-| **This one** (1.3.6; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
+| **This one** (1.3.7; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
 | [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus) (1.2.0) | A column with a lot around it: packages, automatic updates, settings, measuring ahead of time, KDE | an installation without a terminal, updates with the system's, or sizes ready before you look |
 | [nautilus-foldersize](https://github.com/kodejeet/nautilus-extensions) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection, in grid view too |
 | [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) (1.1.0) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and a quick figure: it stops counting after 2 seconds, and the menu gives the exact size |
@@ -261,7 +262,8 @@ but one with exFAT, which is left alone since 1.3.4.
 - **Whether a list is in view.** Nautilus's setting says which view was chosen last, in any
   window, and the other windows keep theirs. But every list view holds a reference to the
   extension's column for as long as it exists, so the extension counts those. If a future
-  Nautilus holds them differently, `bench.sh changes` shows it.
+  Nautilus holds them differently, `bench.sh changes` shows it, and GitHub tries that every week in the
+  newest Nautilus.
 - **No GTK access.** Apart from counting who holds the column, only the public extension API is
   used, so changes to Nautilus's
   widgets can't break it.

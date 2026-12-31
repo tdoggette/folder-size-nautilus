@@ -1,0 +1,22 @@
+# Fedora's Rawhide gets a new Nautilus first, before it is released. This tells in time if the extension
+# depends on something in Nautilus that has changed. It has no part in making a release.
+name: newest Nautilus
+on:
+  schedule:
+    - cron: "23 4 * * 2"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  window:
+    runs-on: ubuntu-latest
+    container: fedora:rawhide
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          dnf install -y --setopt=install_weak_deps=False nautilus nautilus-python python3-gobject gtk4
+          xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon dbus-x11 at-spi2-core adwaita-icon-theme
+          gsettings-desktop-schemas dconf dejavu-sans-fonts glib2 procps-ng util-linux gawk findutils
+      - run: rpm -q nautilus nautilus-python
+      - run: useradd -m tester && setpriv --reuid tester --regid tester --init-groups tests/window.sh

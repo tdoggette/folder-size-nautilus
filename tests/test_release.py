@@ -21,6 +21,7 @@ def test_the_newest_changelog_entry_is_this_version():
     version = re.search(r'^__version__ = "(.+)"$', read("folder_size.py"), re.M).group(1)
     newest, older = re.findall(r"^## (\S+)", read("CHANGELOG.md"), re.M)[:2]
     assert version == newest
+    assert f"| **This one** ({version}; " in read("README.md")
     result = notes(version)
     assert result.returncode == 0 and result.stdout.strip() in read("CHANGELOG.md")
     assert result.stdout.strip() and "\n## " not in result.stdout

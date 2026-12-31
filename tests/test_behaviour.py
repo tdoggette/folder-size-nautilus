@@ -313,6 +313,20 @@ def test_a_failing_helper_keeps_the_last_size(extension, tmp_path):
     assert run_until(lambda: file.shown == "2.0 kB")
 
 
+def test_nothing_is_measured_by_another_version(extension, tmp_path, monkeypatch):
+    """That is what is on the disk after an update, until Nautilus is restarted."""
+    make(tmp_path / "old/a", 1000)
+    make(tmp_path / "new/a", 1000)
+    old = show(extension, tmp_path / "old")
+    assert run_until(lambda: extension._entries[old.path].covered)
+    monkeypatch.setattr(fs, "__version__", "0")   # only here, not in the helper
+    make(tmp_path / "old/b", 1000)
+    new = show(extension, tmp_path / "new")
+    assert run_until(lambda: done(new)() and idle(extension))
+    run_for(0.3)
+    assert (old.shown, new.shown) == ("1.0 kB", fs.UNKNOWN)
+
+
 def test_stopping_the_helper_stops_its_workers(tmp_path):
     """They could be waiting to hand over something large, or for something to do."""
     for i in range(40):
@@ -320,7 +334,7 @@ def test_stopping_the_helper_stops_its_workers(tmp_path):
             (tmp_path / "d" / str(i) / (f"{j}" * 60)).mkdir(parents=True)
     scanner = fs.Scanner(fs.Mounts(), lambda _entry: True, None, None)
     for delay in range(12):
-        with subprocess.Popen([*scanner._command, "9999", "4", "0", "0",
+        with subprocess.Popen([*scanner._command, fs.__version__, "9999", "4", "0", "0",
                                *[str(tmp_path / "d")] * 9], stdout=subprocess.PIPE) as helper:
             time.sleep(delay / 100)
             helper.kill()
@@ -1755,7 +1769,7 @@ def test_a_pause_is_not_counted_as_work(tmp_path):
         "os.scandir = lambda path: time.sleep(0.05) or scandir(path); "
     helper = subprocess.Popen(
         [sys.executable, "-c", slow + fs.HELPER, os.path.dirname(fs.__file__),
-         "100", "1", "0", "0", str(tmp_path / "d")], stdout=subprocess.PIPE)
+         fs.__version__, "100", "1", "0", "0", str(tmp_path / "d")], stdout=subprocess.PIPE)
     time.sleep(0.6)   # it takes 1 s
     helper.send_signal(signal.SIGSTOP)
     time.sleep(3)
@@ -1851,8 +1865,8 @@ def test_the_helper_leaves_room_for_other_programs(tmp_path):
     make(tmp_path / "a", 1)
     command = "import os, sys; sys.path.insert(0, sys.argv.pop(1)); import folder_size as fs; " \
         "fs.main(*sys.argv[1:]); print(os.nice(0), file=sys.stderr)"
-    ended = subprocess.run([sys.executable, "-", os.path.dirname(fs.__file__), "9", "1", "0",
-                            "0", str(tmp_path)], input=command.encode(),
+    ended = subprocess.run([sys.executable, "-", os.path.dirname(fs.__file__),
+                            fs.__version__, "9", "1", "0", "0", str(tmp_path)], input=command.encode(),
                            capture_output=True, check=True)
     assert int(ended.stderr.split()[-1]) == os.nice(0) + fs.NICENESS
 

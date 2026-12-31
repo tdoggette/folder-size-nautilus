@@ -64,6 +64,15 @@ def test_installing_updating_and_removing(home, piped):
     assert (home / "columns").read_text() == "['name', 'size']\n"
 
 
+def test_only_the_file_next_to_the_script_is_used(home):
+    """Not one that happens to be in the current folder, if the script comes from curl."""
+    installed = home / ".local/share/nautilus-python/extensions/folder_size.py"
+    (home / "install.sh").touch()
+    (home / "folder_size.py").write_text("class FolderSizeNautilusExtension: 0\n")
+    assert install(home, piped=True).returncode == 0
+    assert installed.read_text(encoding="utf-8") != (home / "folder_size.py").read_text()
+
+
 def test_removing_leaves_other_extensions(home):
     other = home / ".local/share/nautilus-python/extensions/other.py"
     other.parent.mkdir(parents=True)

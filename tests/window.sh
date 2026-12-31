@@ -13,7 +13,9 @@ home=/tmp/home/$PRODUCT-probe
 trap 'rm -rf "$FOLDER" "$home" "/tmp/run$NUMBER"' EXIT
 extensions=$home/.local/share/nautilus-python/extensions
 mkdir -p "$extensions" && cp "$FILES" "$HERE/probe.py" "$extensions/" || exit
-result=$(timeout 200 bash "$HERE/session.sh" 2>&1 | grep "^$PRODUCT ")
+# Not into a pipe: in Fedora something that GNOME starts goes on for ever, and would keep it open.
+timeout 200 bash "$HERE/session.sh" > "$home/output" 2>&1
+result=$(grep "^$PRODUCT " "$home/output")
 echo "$result"
 [ "$(grep -c ' ok: ' <<< "$result")" = "$(grep -c '; expect ' "$HERE/session.sh")" ] &&
     ! grep -q 'WRONG\|error' <<< "$result"
