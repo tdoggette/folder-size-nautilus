@@ -1502,6 +1502,19 @@ def test_a_disk_mounted_twice_inside_counts_once(extension, tmp_path, monkeypatc
     assert of_all and all(twice[0][0] in command and twice[1][0] not in command
                           for command in of_all)
     assert any(twice[1][0] in command for command in commands if paths[2] in command)
+    first = [next(index for index, command in enumerate(commands) if path in command)
+             for path in paths]
+    assert first[0] > max(first[1:])   # the small ones don't wait for the one around them
+
+
+def test_folders_that_need_different_disks_are_measured_apart(extension, monkeypatch):
+    """Whichever of the two would enter a disk that the other must not."""
+    entries = [fs.Entry("/d"), fs.Entry("/d/a")]
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda _path: (None, [("/d/a/1",), ("/d/a/2",)]))
+    for disks in ({"/d": ["/d/a/1"], "/d/a": []}, {"/d": [], "/d/a": ["/d/a/1"]}):
+        monkeypatch.setattr(extension._mounts, "disks_inside", disks.get)
+        assert extension._scanner._fit_together(entries) == ([entries[1]], set(disks["/d/a"]))
 
 
 def test_measuring_stops_when_only_the_open_folder_is_left(extension, tmp_path, held_up):

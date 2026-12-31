@@ -1106,9 +1106,9 @@ class Scanner:
 
         It enters those disks for all of its folders. But if one is mounted twice inside a
         folder, only the first counts there, while a folder around just the second needs that
-        one. They can't be measured together, so the later of the two waits."""
+        one. They can't be measured together, so the outer one waits: it can take far longer."""
         chosen, include, exclude = [], set(), set()
-        for entry in entries:
+        for entry in sorted(entries, key=lambda entry: len(entry.real), reverse=True):
             disks = set(self._mounts.disks_inside(entry.real))
             others = {point for point, *_ in self._mounts.around(entry.real)[1]} - disks
             if not (disks & exclude or others & include):
