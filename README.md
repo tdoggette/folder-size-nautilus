@@ -54,8 +54,9 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 | `?` | Measuring failed and no earlier size is known, or the folder has gone. Also for new folders after an update, until you restart Nautilus. |
 
 This is the size of the files' contents, not the disk space they occupy. Other local
-disks mounted inside a folder are included. Not included, and not marked, are network shares, hard drives with exFAT
-or FAT, disk images such as ISO files, and folders kept in memory (`tmpfs`).
+disks mounted inside a folder are included. Not included, and not marked, are hard drives with exFAT or FAT, CDs and
+DVDs and images of them (ISO files), folders kept in memory (`tmpfs`), network shares, and whatever else
+[can have a server behind it](#limits).
 
 ## Limits
 
@@ -263,7 +264,7 @@ but one with exFAT, which is left alone since 1.3.4.
   window, and the other windows keep theirs. But every list view holds a reference to the
   extension's column for as long as it exists, so the extension counts those. If a future
   Nautilus holds them differently, `bench.sh changes` shows it, and GitHub tries that every week in the
-  newest Nautilus.
+  newest Nautilus. But GitHub stops doing so after 60 days without a change to this project, until somebody turns it on again.
 - **No GTK access.** Apart from counting who holds the column, only the public extension API is
   used, so changes to Nautilus's
   widgets can't break it.
