@@ -106,7 +106,8 @@ are not.
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
 - **Other disks.** If two parts of the same disk are mounted inside a folder, only the
-  first is counted.
+  first is counted. But a folder that shows up in a second place on its own disk, by way of a bind mount, counts in
+  both, as with `du`. On Btrfs every mounted part is counted, so files that are in two of them count twice.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted.
 
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a

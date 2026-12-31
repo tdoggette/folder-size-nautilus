@@ -29,12 +29,6 @@ def custom(monkeypatch):
             info.set_attribute_stringv(key, columns[self.path])
             return info
 
-        def query_info_async(self, _key, _flags, _priority, _cancellable, done, data):
-            GLib.idle_add(done, self, None, data)
-
-        def query_info_finish(self, _result):
-            return self.query_info(fs.ColumnVisibility.KEY, None, None)
-
     monkeypatch.setattr(fs.Gio.File, "new_for_path", File)
     return columns
 

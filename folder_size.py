@@ -1059,6 +1059,7 @@ class Scanner:
         _, spinning = self._mounts.disk_to_spare(path)
         if not spinning and len(disk.jobs) >= MAX_JOBS:
             return
+        entries, include = self._fit_together(entries)
         for entry in entries:
             del disk.waiting[entry.path]
             entry.measured_at = time.time_ns() - CLOCK_LAG
@@ -1078,10 +1079,9 @@ class Scanner:
             self._ended(job)
             self._start(disk)
 
-        skip, include = set(), set()
+        skip = set()
         for entry in entries:
             skip.update(self._mounts.others_inside(entry.real))
-            include.update(self._mounts.disks_inside(entry.real))
         command = [*self._command,
                    str(self.max_directories), "1" if spinning else str(WORKERS),
                    str(len(skip)), str(len(include)),
@@ -1100,6 +1100,22 @@ class Scanner:
         self._keep_looking()
         if not spinning:
             self._start(disk)
+
+    def _fit_together(self, entries):
+        """(those of entries that one helper can measure, the disks inside to include).
+
+        It enters those disks for all of its folders. But if one is mounted twice inside a
+        folder, only the first counts there, while a folder around just the second needs that
+        one. They can't be measured together, so the later of the two waits."""
+        chosen, include, exclude = [], set(), set()
+        for entry in entries:
+            disks = set(self._mounts.disks_inside(entry.real))
+            others = {point for point, *_ in self._mounts.around(entry.real)[1]} - disks
+            if not (disks & exclude or others & include):
+                chosen.append(entry)
+                include |= disks
+                exclude |= others
+        return chosen, include
 
     def _ended(self, job):
         for entry in job.entries.values():

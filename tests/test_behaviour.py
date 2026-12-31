@@ -1480,6 +1480,30 @@ def test_what_is_mounted_inside_does_not_keep_a_folder_from_being_watched(extens
     assert len(scans) == count
 
 
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 0, 1)])
+def test_a_disk_mounted_twice_inside_counts_once(extension, tmp_path, monkeypatch, order):
+    """Also if the folders inside, which hold one of the two each, are shown as well."""
+    paths = [str(tmp_path / name) for name in ("d", "d/a", "d/b")]
+    twice = [(f"{path}/disk", "ext4", "8:9", "8:9", "/dev/sdx9") for path in paths[1:]]
+    extension._mounts._inside.update(zip(paths, (twice, twice[:1], twice[1:])))
+    commands = []
+    start = fs.Job.__init__
+
+    def spy(self, command, *args):
+        commands.append(command)
+        start(self, command, *args)
+
+    monkeypatch.setattr(fs.Job, "__init__", spy)
+    for path in paths:
+        make(tmp_path / path / "disk/x", 1000)
+    files = [show(extension, paths[index]) for index in order]
+    assert run_until(lambda: all(done(file)() for file in files) and idle(extension))
+    of_all = [command for command in commands if paths[0] in command]
+    assert of_all and all(twice[0][0] in command and twice[1][0] not in command
+                          for command in of_all)
+    assert any(twice[1][0] in command for command in commands if paths[2] in command)
+
+
 def test_measuring_stops_when_only_the_open_folder_is_left(extension, tmp_path, held_up):
     """Nautilus keeps the file of the open folder, though no window shows it any more."""
     for name in "ab":
