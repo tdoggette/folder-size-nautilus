@@ -14,7 +14,10 @@ esac
 """
 CURL = f"""#!/bin/sh
 for last; do :; done
-cp {REPOSITORY}/folder_size.py "$last"
+case "$*" in
+*.sha256*) exit 22 ;;
+*) cp {REPOSITORY}/folder_size.py "$last" ;;
+esac
 """
 
 
@@ -22,7 +25,8 @@ cp {REPOSITORY}/folder_size.py "$last"
 def home(tmp_path):
     """A home folder, with the stand-ins where a shell looks first."""
     (tmp_path / "bin").mkdir()
-    for name, script in (("nautilus", "#!/bin/sh\n"), ("gsettings", GSETTINGS), ("curl", CURL)):
+    for name, script in (("nautilus", "#!/bin/sh\necho 'GNOME nautilus 46.4'\n"),
+                         ("gsettings", GSETTINGS), ("curl", CURL)):
         (tmp_path / "bin" / name).write_text(script)
         (tmp_path / "bin" / name).chmod(0o755)
     (tmp_path / "columns").write_text("['name', 'size']\n")
@@ -52,7 +56,7 @@ def test_installing_updating_and_removing(home, piped):
         with open(f"{REPOSITORY}/folder_size.py", encoding="utf-8") as file:
             assert installed.read_text(encoding="utf-8") == file.read()
         assert (home / "columns").read_text() == "['name', 'size', 'FolderSize::total']\n"
-        installed.write_text("an old version")
+        installed.write_text('__version__ = "1.0.0"\n')
 
     (installed.parent / "__pycache__").mkdir()
     (installed.parent / "__pycache__/folder_size.cpython-313.pyc").touch()
@@ -61,6 +65,7 @@ def test_installing_updating_and_removing(home, piped):
     assert install(home, "--uninstall", piped=piped).returncode == 0
     assert not files(home)
     assert not (home / ".cache/folder-size-nautilus").exists()
+    assert not (home / ".local/share/nautilus-python").exists()
     assert (home / "columns").read_text() == "['name', 'size']\n"
 
 
@@ -96,8 +101,88 @@ def test_other_columns_are_kept(home, before, added, removed):
 
 def test_a_damaged_download_changes_nothing(home):
     install(home)
-    (home / "bin/curl").write_text("#!/bin/sh\nfor last; do :; done\necho oops > \"$last\"\n")
+    (home / "bin/curl").write_text(
+        "#!/bin/sh\nfor last; do :; done\n"
+        "case \"$*\" in *.sha256*) exit 22 ;; *) echo oops > \"$last\" ;; esac\n")
     before = files(home)
     result = install(home, piped=True)
     assert result.returncode == 1 and "damaged" in result.stderr
     assert files(home) == before
+
+
+def test_a_truncated_download_changes_nothing(home, tmp_path_factory):
+    install(home)
+    before = files(home)
+    installed = home / ".local/share/nautilus-python/extensions/folder_size.py"
+    original = installed.read_text(encoding="utf-8")
+    truncated = tmp_path_factory.mktemp("src") / "truncated.py"
+    truncated.write_text(original[:-20], encoding="utf-8")
+    (home / "bin/curl").write_text(
+        f"#!/bin/sh\nfor last; do :; done\n"
+        f"case \"$*\" in *.sha256*) exit 22 ;; *) cp {truncated} \"$last\" ;; esac\n")
+    result = install(home, piped=True)
+    assert result.returncode == 1 and "damaged" in result.stderr
+    assert files(home) == before and installed.read_text(encoding="utf-8") == original
+
+
+def test_checksum_verification_and_mismatch(home):
+    import hashlib
+    with open(f"{REPOSITORY}/folder_size.py", "rb") as file:
+        digest = hashlib.sha256(file.read()).hexdigest()
+    good = home / "good.sha256"
+    good.write_text(f"{digest}  folder_size.py\n")
+    bad = home / "bad.sha256"
+    bad.write_text(f"{'0' * 64}  folder_size.py\n")
+    (home / "bin/curl").write_text(
+        f"#!/bin/sh\nfor last; do :; done\n"
+        f"case \"$*\" in *.sha256*) cp {good} \"$last\" ;; *) cp {REPOSITORY}/folder_size.py \"$last\" ;; esac\n")
+    assert install(home, piped=True).returncode == 0
+    before = files(home)
+    (home / "bin/curl").write_text(
+        f"#!/bin/sh\nfor last; do :; done\n"
+        f"case \"$*\" in *.sha256*) cp {bad} \"$last\" ;; *) cp {REPOSITORY}/folder_size.py \"$last\" ;; esac\n")
+    result = install(home, piped=True)
+    assert result.returncode == 1 and "checksum" in result.stderr
+    assert files(home) == before
+
+
+def test_up_to_date_and_updated_messages(home):
+    first = install(home)
+    assert first.returncode == 0 and "Installed." in first.stdout
+    second = install(home)
+    assert second.returncode == 0 and "Already up to date" in second.stdout and "nautilus -q" not in second.stdout
+    installed = home / ".local/share/nautilus-python/extensions/folder_size.py"
+    installed.write_text('__version__ = "1.0.0"\n')
+    third = install(home)
+    assert third.returncode == 0 and "Updated 1.0.0 to " in third.stdout
+
+
+@pytest.mark.parametrize("output, allowed", [
+    ("GNOME nautilus 42.6", False),
+    ("GNOME nautilus 42.6 (build 99)", False),
+    ("GNOME nautilus 46.4 (Ubuntu 24.04)", True),
+    ("42.6", False)])
+def test_nautilus_version_check(home, output, allowed):
+    (home / "bin/nautilus").write_text(f"#!/bin/sh\necho '{output}'\n")
+    result = install(home)
+    if allowed:
+        assert result.returncode == 0
+    else:
+        assert result.returncode == 1 and "43 or later" in result.stderr
+
+
+@pytest.mark.parametrize("tool, expected", [
+    ("rpm-ostree", "rpm-ostree install nautilus-python"),
+    ("transactional-update", "transactional-update pkg install python3-nautilus")])
+def test_immutable_distros_print_command(home, tool, expected):
+    script = f"{REPOSITORY}/install.sh"
+    (home / "bin" / tool).write_text("#!/bin/sh\nexit 0\n")
+    (home / "bin" / tool).chmod(0o755)
+    body = open(script, encoding="utf-8").read().split("install_bindings() {")[1].split("\n}\n")[0]
+    helper = subprocess.run(
+        ["sh", "-c",
+         'fail() { printf "install.sh: %s\\n" "$*" >&2; exit 1; }\n'
+         'as_root() { "$@"; }\n' + body + "\n"],
+        env={"HOME": str(home), "PATH": f"{home}/bin:/bin:/usr/bin"},
+        capture_output=True, text=True, check=False)
+    assert helper.returncode == 1 and expected in helper.stderr

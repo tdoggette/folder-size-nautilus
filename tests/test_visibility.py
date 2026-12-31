@@ -128,3 +128,35 @@ def test_a_share_is_not_asked_for_its_columns(settings, custom, monkeypatch):
     custom[FOLDER] = ["name", "size"]
     monkeypatch.setattr(fs.Mounts, "is_local", lambda *_args: False)
     assert fs.ColumnVisibility(fs.Mounts(), lambda: None).showing_in(FOLDER)
+
+
+def test_missing_schema_or_key_fails_safe(settings, custom, monkeypatch):
+    monkeypatch.setattr(Gio.SettingsSchemaSource, "get_default", staticmethod(lambda: None))
+    visibility = fs.ColumnVisibility(fs.Mounts(), lambda: None)
+    assert not visibility.showing_in(FOLDER)
+
+
+def test_missing_grefcount_falls_back_to_setting(settings, custom, monkeypatch):
+    viewer, _columns = settings
+    viewer.set_string("default-folder-viewer", "icon-view")
+    visibility = fs.ColumnVisibility(fs.Mounts(), lambda: None)
+    real_getattr = getattr
+
+    def hide_refcount(obj, name, *default):
+        if obj is visibility.column and name == "__grefcount__":
+            return default[0] if default else None
+        return real_getattr(obj, name, *default)
+
+    monkeypatch.setattr("builtins.getattr", hide_refcount)
+    assert not visibility.showing_in(FOLDER)
+    viewer.set_string("default-folder-viewer", "list-view")
+    assert visibility.showing_in(FOLDER)
+
+
+def test_custom_columns_evict_oldest_instead_of_clearing(settings, custom):
+    visibility = fs.ColumnVisibility(fs.Mounts(), lambda: None)
+    for index in range(105):
+        custom[f"/f/{index}"] = ["name", "size"]
+        visibility._custom_columns(f"/f/{index}")
+    assert len(visibility._custom) == 100
+    assert "/f/0" not in visibility._custom and "/f/104" in visibility._custom

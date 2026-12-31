@@ -140,7 +140,7 @@ foldersize doesn't load in Nautilus 50. The other two of the first table do, but
 - **Rows 22 and 23:** another program reads at random for 6 s from when the folder is
   opened. Letting it go first has a price: on a busy hard drive, sizes take longer to show. The result also depends on how Linux
   shares out the disk; this was with the `mq-deadline` scheduler.
-- **Rows 25 to 27:** counted for 20 s from when the folder is opened. This one measures every
+- **Rows 25 to 27:** counted for 20 s from when the folder is opened. In the 1.3.5 measurements this one measured every
   folder twice, to catch what changed before it was watching.
 - **Row 29:** the file is 2 levels down in the folder of rows 20 and 21. An extension that doesn't notice the change
   has nothing to do.
@@ -180,7 +180,7 @@ Below is its version 1.2.0. Its development version has caught up with many smal
 | | **The column** | | |
 | 1 | Sorts by real size | yes | yes |
 | 2 | Sizes of files in the same column | yes | no, as Nautilus's Size column has them |
-| 3 | Updates while you watch | any depth, up to 4,096 directories in a folder and 16,384 in all | any depth in folders with up to 32 directories, otherwise the top level |
+| 3 | Updates while you watch | any depth, up to 4,096 directories (including itself) and 16,384 in all, or fewer if your system allows fewer | any depth in folders with up to 32 directories, otherwise the top level |
 | 4 | Shows the last known sizes after a restart | up to 4,096 | up to 1,000,000, adjustable |
 | 5 | File with several hard links | counted once, like `du` | counted for each link, like Properties |
 | 6 | Folder that can't be fully read | marked `≥` | not marked |
@@ -208,4 +208,4 @@ Below is its version 1.2.0. Its development version has caught up with many smal
 | 25 | Nautilus versions | 43 and later; tried on 43, 46, 48, 50 and 51 | 3.x to 51; tried on 46 and 51 |
 | 26 | Installing from a terminal | one command, on any distribution | a package, or a script on any distribution |
 | 27 | What gets installed | one file in your home folder | the extension, two programs, a login entry and a package source; or just one file |
-| 28 | Uninstalling | also removes the column and saved sizes | leaves the column ticked and the saved sizes |
+| 28 | Uninstalling | also removes the default column and saved sizes (per-folder column choices stay) | leaves the column ticked and the saved sizes |

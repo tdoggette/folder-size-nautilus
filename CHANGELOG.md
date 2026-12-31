@@ -4,6 +4,45 @@ What changed for people who use this. The newest version is first. To update, ru
 [install command](README.md#install) again. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.3.8 (2026-12-31)
+
+### Fixed
+- A hard drive mounted under `/run/media` (inside `/run`) or `autofs` no longer slows down `/` as if `/` were a hard
+  drive, and no longer hides a second mount of the same disk elsewhere in the folder.
+- A folder deleted just as measuring began now shows `?` instead of `0 bytes`.
+- A symlink loop ending in `..` no longer resolves to its parent folder.
+- Unmounting a hard drive while another folder was waiting could leave an earlier scan paused indefinitely.
+- Navigating into a folder with the column hidden after expanding a subfolder from another view no longer keeps
+  measuring that subfolder, and hiding the column or switching to grid view releases existing watches right away.
+- The watch limit could be exceeded when watched folders were deleted or shared across entries.
+- Repointing a symlink to an unmeasured folder now releases its watches, and repointing to another local folder
+  updates the folder's identity right away.
+- After an update before `nautilus -q`, Nautilus no longer retries the helper every 2 seconds or rewrites `sizes.json`.
+- A forward clock jump during a failed scan no longer risks a crash or an oversized wait timer.
+- Multi-device Btrfs, LVM and RAID arrays now track every underlying drive for saved hard-drive rests; an unreadable
+  `removable` attribute no longer hides a spinning disk; escaped mount sources are decoded; `erofs` is recognized.
+- On SSDs, the rest time after measuring a large folder now uses wall-clock time instead of adding up up to 4 processes.
+- Saved sizes reject damaged boolean or fractional numbers, match the exact cache folder instead of a suffix, and
+  serialize overlapping saves.
+- Expanding more than 100 folders no longer clears the whole per-folder column cache at once.
+- Documentation fixes: `nautilus-foldersize` URL, excluded nested filesystems, watch-limit wording, outbound hard
+  links, and Nautilus 48 qualifier for HDD first-size timing.
+
+### Changed
+- Each level of a folder is now watched before it is read, removing the second confirming scan on SSDs and hard drives
+  and avoiding mixed directory levels across parallel workers.
+- Folders containing unmounted Btrfs subvolumes or reachable unmeasured mounts (such as network shares, `tmpfs`,
+  `squashfs`, or exFAT/FAT hard drives) are now marked `≥` while still staying fully watched for their measured parts.
+- `install.sh` checks the Nautilus version before installing bindings, verifies download syntax and SHA-256 checksums
+  when published, reports whether you are already up to date or which versions changed, checks `/usr/local` and NixOS
+  binding paths, supports Void Linux (`xbps-install`), and prints the manual command on immutable systems
+  (`rpm-ostree`, `transactional-update`, NixOS).
+- Releases attach `folder_size.py.sha256`.
+- Hardened against future Nautilus changes by guarding GSettings schema lookups, `__grefcount__`, and dead-entry
+  watch cleanup.
+- Expanded `benchmark/session.sh` with checks for click-refresh on a hard-linked folder, per-folder column metadata,
+  and raw sort order.
+
 ## 1.3.7 (2026-12-31)
 
 ### Fixed

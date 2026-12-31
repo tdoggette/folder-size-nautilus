@@ -140,6 +140,19 @@ live)
 changes) # whether the size of one folder stays right. Only for this extension
     d=$FOLDER/d
     expect() {   # expect SIZE WHAT
+        if [ "$1" = sort ]; then
+            sort_ok=$(python3 -c '
+import re, sys
+low = high = None
+for line in open(sys.argv[1], encoding="utf-8"):
+    text = line.rstrip("\n").split(" ", 1)[1]
+    if re.fullmatch(r"[\u2061-\u2064]+9\.0\s*kB", text): low = text
+    elif re.fullmatch(r"[\u2061-\u2064]+1\.0\s*MB", text): high = text
+print("yes" if low and high and low.encode() < high.encode() else f"{low!r} vs {high!r}")
+' "$P_OUT.live")
+            if [ "$sort_ok" = yes ]; then say "ok: $2"; else say "WRONG: $2: $sort_ok"; fi
+            return
+        fi
         shown=$(tail -1 "$P_OUT.live" | grep -ao '[0-9.]* *[^ -~]*[kM]*B$' | grep -o '^[0-9.]*')
         if [ "$shown" = "$1" ]; then say "ok: $2"; else say "WRONG: $2: $shown, not $1 kB"; fi
     }
@@ -176,7 +189,16 @@ changes) # whether the size of one folder stays right. Only for this extension
     view "$list" list; sleep 4; expect 15.0 "back in list view"
     truncate -s 6000 "$d/a"; sleep 4; expect 17.0 "changed after that"
     view "$list" grid; truncate -s 8000 "$d/a"; sleep 1
-    view "$other" list; view "$list" list; sleep 4; expect 19.0 "two grids became lists in turn" ;;
+    view "$other" list; view "$list" list; sleep 4; expect 19.0 "two grids became lists in turn"
+    truncate -s 1000 "$FOLDER/.ext"; ln "$FOLDER/.ext" "$d/linked"; sleep 4; expect 20.0 "hard link added"
+    truncate -s 3000 "$FOLDER/.ext"; sleep 4
+    xdotool windowfocus --sync "$list" mousemove --window "$list" 400 350 click 1
+    sleep 4; expect 22.0 "click refreshed a hard-linked folder"
+    gio set -t stringv "$FOLDER" metadata::nautilus-list-view-visible-columns name size
+    sleep 2; truncate -s 10000 "$d/a"; sleep 4; expect 22.0 "per-folder hidden column is not measured"
+    gio set -t unset "$FOLDER" metadata::nautilus-list-view-visible-columns
+    sleep 2; xdotool windowfocus --sync "$list" key ctrl+r; sleep 4; expect 24.0 "per-folder column restored"
+    truncate -s 1000000 "$d/big"; sleep 4; expect sort "sorts 9 kB before 1 MB" ;;
 share)  # a network share that answers
     start; open_folder; sleep 5; say "$(cat "$P_OUT")" ;;
 dead)   # one that stops answering, while folders in it are clicked

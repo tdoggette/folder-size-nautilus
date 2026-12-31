@@ -37,4 +37,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make --silent notes VERSION="$VERSION" > "$RUNNER_TEMP/notes.md"
-      - run: gh release create "v$VERSION" folder_size.py --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+      - run: sha256sum folder_size.py > folder_size.py.sha256
+      - run: gh release create "v$VERSION" folder_size.py folder_size.py.sha256 --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

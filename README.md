@@ -22,8 +22,10 @@ nautilus -q
 
 The [script](install.sh) installs Nautilus's Python bindings if they are missing, which
 asks for your password, then copies [one file](folder_size.py) and turns the column on.
-It knows `apt`, `dnf`, `pacman` and `zypper`; elsewhere, install the bindings yourself
-first. Run it again to update to the latest
+It knows `apt`, `dnf`, `pacman`, `zypper` and `xbps`, and prints the command to run on
+immutable systems (Fedora Silverblue/Bazzite, openSUSE Aeon) and NixOS; elsewhere, install
+the bindings yourself first. It verifies the download's syntax and its SHA-256 checksum when
+published. Run it again to update to the latest
 [release](https://github.com/tdoggette/folder-size-nautilus/releases); the
 [changelog](CHANGELOG.md) says what's new.
 
@@ -54,25 +56,29 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 | `?` | Measuring failed and no earlier size is known, or the folder has gone. Also for new folders after an update, until you restart Nautilus. |
 
 This is the size of the files' contents, not the disk space they occupy. Other local
-disks mounted inside a folder are included. Not included, and not marked, are hard drives with exFAT or FAT, CDs and
-DVDs and images of them (ISO files), folders kept in memory (`tmpfs`), network shares, and whatever else
-[can have a server behind it](#limits).
+disks mounted inside a folder are included. Not included are hard drives with exFAT or FAT,
+CDs and DVDs and images of them (ISO and UDF files), SquashFS and EROFS images (such as snaps),
+folders kept in memory (`tmpfs`, `ramfs`), network shares, local disks mounted inside
+`tmpfs` or `autofs` (such as `/run/media/...` when viewing `/`), and whatever else
+[can have a server behind it](#limits). Folders containing those (other than kernel
+pseudo-filesystems such as `/proc` or empty `autofs` points) or unmounted Btrfs subvolumes
+are marked `≥`, without stopping the measured parts from updating by themselves.
 
 ## Limits
 
 - **Very large folders.** Changes show by themselves in folders with up to 4,096
-  directories inside, and 16,384 in all, or fewer if your system allows fewer. Beyond
-  that, click in the folder or press F5.
+  directories including the folder itself, and 16,384 in all, or fewer if your system
+  allows fewer. Beyond that, click in the folder or press F5.
 - **Slow folders.** After a folder was measured it rests before it is measured again, even if you click or
   press F5. The last size stays visible meanwhile, and nothing marks it as old.
   - On an SSD: 2 seconds if measuring took a tenth of a second, 20 seconds if it took 1 second, 2 minutes if it took 6 to 30
     seconds, and beyond that 4 times as long as it took. Large folders are measured by up to 4 processes at once, and
-    their times are added up: such a folder can rest up to 4 times as long as you would think from how long you waited.
+    resting uses the wall-clock time you waited.
   - On a hard drive 50 times as long as it took, to spare the drive: 50 seconds for 1 second, and an hour for
     72 seconds or more. Only if measuring took over 15 minutes is it longer: 4 times as long as that. So a very large folder that
     keeps changing while you look at it can keep the drive busy for up to a fifth of the time. If other programs
-    kept the drive busy meanwhile, that time counts too. The rest goes on while Nautilus is closed, until the drive
-    is unplugged or the computer restarts.
+    kept the drive busy meanwhile, that time counts too. The rest goes on while Nautilus is closed, up to 7 days,
+    until the drive is unplugged or the computer restarts (except on ZFS or Linux older than 5.15).
   - ZFS doesn't tell which kind of drive it uses. If the computer has a hard drive, it is treated like one.
 - **Its own folder.** Where this keeps the sizes, in `~/.cache`, changes show after a click.
 - **Renamed folders.** A renamed folder is measured again, so a large one can show `…` for a while.
@@ -103,14 +109,19 @@ DVDs and images of them (ISO files), folders kept in memory (`tmpfs`), network s
   are still measured. If a network drive is connected right over a
   folder that is being measured, its top level may be listed once. If your home folder is on a server, so are the extension's own two small
   files.
-- **Hard links.** If a file also has a name outside the folder and is changed through that
-  one, the new size shows when you click in the folder.
+- **Hard links.** If a folder holds a file with more than one name and that file is changed
+  through a name outside the folder, the new size shows when you click in the folder. If the
+  extra name outside was created after the folder was already scanned, press F5 instead
+  (Linux doesn't report new outgoing hard links to the original folder).
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
-- **Other disks.** If two parts of the same disk are mounted inside a folder, only the
-  first is counted. But a folder that shows up in a second place on its own disk, by way of a bind mount, counts in
-  both, as with `du`. On Btrfs every mounted part is counted, so files that are in two of them count twice.
-- **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted.
+- **Other disks.** If the same filesystem or partition is mounted in two places inside a
+  folder, only the first is counted. Two separate partitions of the same physical disk are both
+  counted. A folder that shows up in a second place on its own disk, by way of a bind mount,
+  counts in both, as with `du`. On Btrfs every mounted part is counted, so files that are in
+  two of them count twice.
+- **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
+  folders containing them are marked `≥`.
 
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a
 terminal: errors from the extension are printed there.
@@ -124,9 +135,9 @@ following its own instructions, on 30 December 2026.
 
 | | In short | Good if you want |
 |---|---|---|
-| **This one** (1.3.7; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
+| **This one** (1.3.8; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
 | [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus) (1.2.0) | A column with a lot around it: packages, automatic updates, settings, measuring ahead of time, KDE | an installation without a terminal, updates with the system's, or sizes ready before you look |
-| [nautilus-foldersize](https://github.com/kodejeet/nautilus-extensions) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection, in grid view too |
+| [nautilus-foldersize](https://github.com/kodejeet/nautilus-foldersize) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection, in grid view too |
 | [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) (1.1.0) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and a quick figure: it stops counting after 2 seconds, and the menu gives the exact size |
 | [foldersize](https://github.com/nautilus-extensions/foldersize) (0.4.0) | A column for Nautilus, Caja and Nemo, with settings and an off switch in the menu | the same in several file managers |
 | [nautilus-folder-size](https://github.com/Castore1977/nautilus-folder-size) | A small column around `du`, in Italian | something simple, with "measure again" in the menu |
@@ -186,10 +197,10 @@ All other sizes shown were right.
 measured. If that took 4 s, a change just after it shows 200 s later, and nothing marks the old size meanwhile.
 It shows no sizes on network drives, or on hard drives with exFAT or FAT;
 show-folder-size-nautilus, foldersize and nautilus-folder-size do. In Nautilus 48, with every processor core busy, the home folder takes
-2.0 s, against 1.0 to 1.5 s for four others. A few huge folders on a hard drive take about 2 s, against 1.4 s for the two fastest. The first
+2.0 s, against 1.0 to 1.5 s for four others. A few huge folders on a hard drive take about 2 s, against 1.4 s for the two fastest. In Nautilus 48, the first
 size in the home folder on a hard drive showed after 0.6 s, against 0.3 to 0.4 s for three others. It uses the most
-memory, 32 MB against 19 to 29, and for big folders about twice the processor time of the thriftiest, as it
-looks at each folder twice to be sure that nothing changed meanwhile.
+memory, 32 MB against 19 to 29, and in the 1.3.5 measurements for big folders about twice the processor time of the thriftiest, as it
+looked at each folder twice to be sure that nothing changed meanwhile.
 
 The home folder has 81,000 files in 22 folders. The hard drive is **simulated**, and how long it takes depends on
 how scattered the files are: on another disk made in the same way this one took 12 s, and
@@ -198,6 +209,8 @@ Nautilus asks without any extension. They are the price of showing sizes there. 
 [how to repeat or dispute them](benchmark/README.md).
 
 ## Development
+
+Written and reviewed with a mix of AI models (Opus 5.5, Opus 5.6, Sonnet 5.6, Fable 5.2, and Gemini).
 
 `make check` needs `make`, `pytest`, `shellcheck` and the bindings. The tests use real
 folders and processes with a stand-in for Nautilus, and run on Debian 13, Ubuntu 24.04
@@ -240,20 +253,20 @@ but one with exFAT, which is left alone since 1.3.4.
   faster than another, nor were 4 or 8 processes. USB sticks claim to be spinning
   too, but also to be removable, which USB hard drives
   normally don't. That wasn't tried on real ones.
-- **Only disks in this computer.** Up to 1.3.4, shares were measured politely: one process, rests of up
+- **Only local filesystems.** Up to 1.3.4, shares were measured politely: one process, rests of up
   to an hour. But a server sees everybody's requests added up, and no client can see those. So now
-  only filesystems known to be on a local disk are measured, and unknown ones are not. In a test
+  only local disks and known read-only or in-memory filesystems (`erofs`, `iso9660`, `squashfs`, `udf`,
+  `tmpfs`, `ramfs`) are measured, and unknown ones are not. In a test
   with a share that counts what it is asked, Nautilus asked as much with this as
   without. What is mounted inside a local folder without being a disk
   isn't even asked what it is.
-- **What changed meanwhile.** Watches can only be set once a folder's directories are
-  known. So a folder is measured once more after that, when nothing else is being
-  measured, and only then counts as fully watched.
+- **What changed meanwhile.** Each level of a folder is watched before the helper reads it,
+  so changes that happen during measuring are caught without needing a second full scan.
 - **Renamed folders.** Nautilus 50 doesn't tell extensions that a file was renamed, as
   older versions did, so the extension looks for that itself.
 - **Links.** A folder can be opened through a link that leads to a share, so links are
   followed first, one step at a time and never into a share. In Fedora's Atomic versions, such as
-  Silverblue, the system itself is an overlay called `composefs` and `/home` a link in it, so links there are
+  Silverblue, the system itself is an overlay called `composefs` (or `composefs` directly) and `/home` a link in it, so links there are
   followed too. Those in other overlays aren't, as they can be on a server.
 - **inotify directly.** With thousands of directories that needs less time and memory than
   Gio's monitors.

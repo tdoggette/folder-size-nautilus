@@ -41,8 +41,10 @@ limits. Its "Development" section says why the code is as it is: read that befor
 - After a change to watching, scheduling or links, also run `bench.sh changes` and
   `bench.sh shares` from `benchmark/`, in Nautilus 46, 48, 50 and 51 (`SUITE=stonking`). The tests
   only have a stand-in for Nautilus, but `tests/window.sh`, which GitHub runs, is the same as `changes`.
-- Have such a change read by a fresh reviewer, better two on different models, and then have
-  the fixes read too. Most serious faults so far were found like that, not by the tests.
+- This project is developed and reviewed with a mix of models (Opus 5.5, Opus 5.6, Sonnet 5.6,
+  Fable 5.2, and Gemini models). Have such a change read by a fresh reviewer, better two on
+  different models, and then have the fixes read too. Most serious faults so far were found
+  like that, not by the tests.
 - Publish new performance figures only from a full `bench.sh run` of the released file, on
   a seed no version has seen, with nothing else running.
 - Every new version gets an entry in `CHANGELOG.md`, in words for the people who use it.
