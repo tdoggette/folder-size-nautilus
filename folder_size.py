@@ -1075,6 +1075,10 @@ class Watches:
                         complete = False
                         break
                     reclaimable -= 1
+            elif (len(self._owners[number]) == 1 and entry not in self._owners[number]
+                  and len(self._owners) > self.limit):
+                complete = False
+                break
             kept.add(number)
             entry.watches.add(number)
             owners = self._owners.get(number, ())

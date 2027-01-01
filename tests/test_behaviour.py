@@ -2316,3 +2316,26 @@ def test_watches_watch_more_cannot_exceed_limit_when_rekeeping(tmp_path):
     assert complete is False
     assert len(watches) <= 4
 
+
+def test_watches_interleaved_sharing_cannot_exceed_limit(tmp_path):
+    watches = fs.Watches(lambda *_a: None)
+    watches.limit = 4
+    dirs = {}
+    for name in ("old1", "old2", "other1", "other2", "new1", "new2"):
+        path = tmp_path / name
+        path.mkdir()
+        dirs[name] = str(path)
+    entry_a = fs.Entry(str(tmp_path / "a"))
+    entry_b = fs.Entry(str(tmp_path / "b"))
+    assert watches.watch(entry_a, [dirs["old1"], dirs["old2"]])
+    assert watches.watch(entry_b, [dirs["other1"], dirs["other2"]])
+    assert len(watches) == 4
+    kept_a, kept_b = set(), set()
+    assert watches.watch_more(entry_b, [dirs["other1"], dirs["other2"]], kept_b, 4)
+    assert watches.watch_more(entry_a, [dirs["new1"], dirs["new2"]], kept_a, 4)
+    ok_b = watches.watch_more(entry_b, [dirs["old1"], dirs["old2"]], kept_b, 4)
+    watches.keep(entry_a, kept_a)
+    watches.keep(entry_b, kept_b)
+    assert ok_b is False
+    assert len(watches) <= 4
+
