@@ -1995,7 +1995,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             info = os.lstat(entry.real)
         except OSError:
             return False
-        return (info.st_dev, info.st_ino) == entry.identity
+        return S_IFMT(info.st_mode) == S_IFDIR and (info.st_dev, info.st_ino) == entry.identity
 
     def _look_for_renamed(self):
         """Do that for all folders in a while, as Nautilus may find out later than this."""

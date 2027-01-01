@@ -192,6 +192,8 @@ print("yes" if low and high and low.encode() < high.encode() else f"{low!r} vs {
     view "$other" list; view "$list" list; sleep 4; expect 19.0 "two grids became lists in turn"
     truncate -s 1000 "$FOLDER/.ext"; ln "$FOLDER/.ext" "$d/linked"; sleep 4; expect 20.0 "hard link added"
     truncate -s 3000 "$FOLDER/.ext"; sleep 4
+    xdotool windowraise "$list" windowfocus --sync "$list" key ctrl+a
+    sleep 0.5
     xdotool windowfocus --sync "$list" mousemove --window "$list" 400 350 click 1
     sleep 4; expect 22.0 "click refreshed a hard-linked folder"
     gio set -t stringv "$FOLDER" metadata::nautilus-list-view-visible-columns name size

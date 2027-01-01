@@ -2256,3 +2256,34 @@ def test_folder_replaced_by_regular_file_during_scan(extension, tmp_path, monkey
     assert len(scans) == 1
     assert file.shown != "≥ 0 bytes"
 
+
+def test_is_there_rejects_regular_file_with_reused_inode(extension, tmp_path, monkeypatch):
+    import stat
+    folder = tmp_path / "d"
+    folder.mkdir()
+    real_lstat = os.lstat
+    info = real_lstat(folder)
+    entry = fs.Entry(str(folder))
+    entry.real = str(folder)
+    entry.identity = (info.st_dev, info.st_ino)
+
+    def fake_lstat(path, *args, **kwargs):
+        result = real_lstat(path, *args, **kwargs)
+        if os.fspath(path) == entry.real:
+            return os.stat_result((
+                stat.S_IFREG | 0o644,
+                result.st_ino,
+                result.st_dev,
+                result.st_nlink,
+                result.st_uid,
+                result.st_gid,
+                result.st_size,
+                result.st_atime,
+                result.st_mtime,
+                result.st_ctime,
+            ))
+        return result
+
+    monkeypatch.setattr(os, "lstat", fake_lstat)
+    assert extension._is_there(entry) is False
+
