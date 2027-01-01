@@ -14,7 +14,7 @@ jobs:
     outputs:
       new: ${{ steps.version.outputs.new }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - id: version
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' folder_size.py)
@@ -35,7 +35,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.new }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: make --silent notes VERSION="$VERSION" > "$RUNNER_TEMP/notes.md"
       - run: sha256sum folder_size.py > folder_size.py.sha256
       - run: gh release create "v$VERSION" folder_size.py folder_size.py.sha256 --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

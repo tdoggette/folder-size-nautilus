@@ -506,3 +506,305 @@ def test_non_disk_mount_under_autofs_is_unmeasured(tmp_path):
     assert not mounts.has_unmeasured_inside("/mnt")
     assert not mounts.has_unmeasured_inside("/mnt/auto")
 
+
+def test_walk_does_not_follow_symlink_replaced_after_lstat(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    sub = root / "sub"
+    outside = tmp_path / "outside"
+    sub.mkdir(parents=True)
+    outside.mkdir()
+    (outside / "secret").write_bytes(b"x" * 10_000)
+
+    # Subdir replaced by symlink between lstat and open/scandir.
+    real_lstat = os.lstat
+
+    def fake_lstat(path, *args, **kwargs):
+        result = real_lstat(path, *args, **kwargs)
+        if os.fspath(path) == "sub" and kwargs.get("dir_fd") is not None:
+            sub.rmdir()
+            sub.symlink_to(outside)
+        return result
+
+    monkeypatch.setattr(os, "lstat", fake_lstat)
+    info = real_lstat(root)
+    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], [str(root)])
+    walk.root = True
+    walk.limit = 100
+    walk.go(100)
+    assert walk.size == 0 and walk.partial is True and walk.read_error is True
+
+    # Directory replaced by symlink right after os.scandir(fd) must still stat original dir via dir_fd.
+    real_dir = tmp_path / "real_dir"
+    moved_dir = tmp_path / "moved_dir"
+    real_dir.mkdir()
+    (real_dir / "item").write_bytes(b"a" * 10)
+    (outside / "item").write_bytes(b"b" * 9999)
+    monkeypatch.setattr(os, "lstat", real_lstat)
+    real_scandir = os.scandir
+
+    def swap_after_scandir(fd):
+        cm = real_scandir(fd)
+        if real_dir.exists() and not real_dir.is_symlink():
+            real_dir.rename(moved_dir)
+            real_dir.symlink_to(outside)
+        return cm
+
+    monkeypatch.setattr(os, "scandir", swap_after_scandir)
+    dinfo = real_lstat(real_dir)
+    walk_swap = fs.Walk([(dinfo.st_ino, str(real_dir), dinfo.st_dev)], [str(real_dir)])
+    walk_swap.root = True
+    walk_swap.limit = 100
+    walk_swap.go(100)
+    assert walk_swap.size == 10 and not walk_swap.partial and not walk_swap.read_error
+    monkeypatch.setattr(os, "scandir", real_scandir)
+
+    # Root itself replaced by symlink.
+    root_link = tmp_path / "root_link"
+    root_link.symlink_to(outside)
+    walk_root = fs.Walk([(info.st_ino, str(root_link), info.st_dev)], [str(root_link)])
+    walk_root.root = True
+    walk_root.go(100)
+    assert walk_root.gone is True and walk_root.size == 0
+
+
+def test_watch_walks_caps_level_paths_and_bytearray_unpack(monkeypatch):
+    monkeypatch.setattr(fs.Walk, "limit", 2)
+    walk = fs.Walk([(1, "/a", 1), (2, "/b", 1), (3, "/c", 1)])
+    walk.watching = True
+    seen = []
+
+    def watch(request):
+        seen.extend(request)
+        return b"\x01" * len(request)
+
+    fs._watch_walks(watch, [(0, walk)])
+    assert len(seen) == 1 and len(seen[0][1]) == 2
+    assert walk.watching is False
+
+    buf = bytearray(fs.pack([(0, "one"), (1, "two")]))
+    partial = buf[:-2]
+    results, rest = fs.unpack(partial)
+    assert results == [(0, "one")]
+    assert rest is partial and isinstance(rest, bytearray)
+    partial.extend(buf[-2:])
+    results2, rest2 = fs.unpack(partial)
+    assert results2 == [(1, "two")] and rest2 == bytearray()
+
+
+def test_mounts_parse_cr_vt_ff_and_nested_behind(tmp_path):
+    raw = (
+        b"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        b"2 1 0:40 / /mnt/a\x0bb rw - nfs4 srv:/e\rc rw\n"
+        b"3 1 0:41 / /mnt/f\x0cg rw - nfs4 srv:/f rw\n"
+        b"4 1 8:2 / /mnt/x\ry rw - ext4 /dev/sdb1 rw\n"
+        b"5 2 8:3 / /mnt/a\x0bb/d1 rw - ext4 /dev/sdc1 rw\n"
+        b"6 5 8:4 / /mnt/a\x0bb/d1/d2 rw - ext4 /dev/sdd1 rw\n"
+    )
+    table = fs.Mounts._parse(raw)
+    assert "/mnt/a\x0bb" in table and "/mnt/a" not in table
+    assert "/mnt/f\x0cg" in table
+    assert "/mnt/x\ry" in table
+    (tmp_path / "mounts").write_bytes(raw)
+    (tmp_path / "block").mkdir()
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    assert not mounts.is_local("/mnt/a\x0bb")
+    assert not mounts.is_local("/mnt/f\x0cg")
+    assert mounts.is_local("/mnt/x\ry")
+    assert mounts._table["/mnt/a\x0bb/d1/d2"][0] == "behind nfs4"
+
+
+def test_mounts_follow_caps_deep_non_cyclic_symlink_chain(tmp_path):
+    prev = tmp_path / "real"
+    prev.mkdir()
+    for i in range(50):
+        link = tmp_path / f"l{i}"
+        link.symlink_to(prev)
+        prev = link
+    (tmp_path / "mounts").write_text("1 0 8:1 / / rw - ext4 /dev/sda1 rw\n")
+    (tmp_path / "block").mkdir()
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    # Must not raise RecursionError and must stop at MAX_SYMLINKS.
+    resolved = mounts.real(str(prev))
+    assert isinstance(resolved, str)
+
+
+def test_disjoint_bind_mounts_and_regular_file_bind_mounts(tmp_path, monkeypatch):
+    for dev, spin in (("8:1", 0), ("8:2", 1)):
+        disk = tmp_path / f"devices/d{dev[-1]}"
+        (disk / "queue").mkdir(parents=True)
+        (disk / "queue/rotational").write_text(f"{spin}\n")
+        (tmp_path / "block").mkdir(exist_ok=True)
+        (tmp_path / "block" / dev).symlink_to(disk)
+
+    reg = tmp_path / "a_file"
+    reg.write_bytes(b"hello")
+    d1 = tmp_path / "d1"
+    d2 = tmp_path / "d2"
+    sub = d1 / "sub"
+    sub.mkdir(parents=True)
+    d2.mkdir()
+
+    (tmp_path / "mounts").write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:2 /file {reg} rw - ext4 /dev/sdb1 rw\n"
+        f"3 1 8:2 /dir1 {d1} rw - ext4 /dev/sdb1 rw\n"
+        f"4 1 8:2 /dir1/sub {sub} rw - ext4 /dev/sdb1 rw\n"
+        f"5 1 8:2 /dir2 {d2} rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    assert mounts.disks_inside(str(tmp_path)) == [str(d1), str(d2)]
+    assert mounts.duplicate_disks_inside(str(tmp_path)) == [str(sub)]
+    assert not mounts.has_unmeasured_inside(str(tmp_path))
+
+    # exfat HDD regular-file bind mount must not trigger false >=
+    (tmp_path / "mounts").write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:2 /big.bin {reg} rw - exfat /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert not mounts.has_unmeasured_inside(str(tmp_path))
+
+
+def test_team_finish_survives_dead_worker_eof(tmp_path, monkeypatch):
+    import io
+
+    walk = fs.Walk([(1, str(tmp_path), 1)], [str(tmp_path)])
+    team = fs.Team(2)
+    r_fd, w_fd = os.pipe()
+    os.close(w_fd)   # immediate EOF
+    send_pipe = io.BytesIO()
+    recv_pipe = os.fdopen(r_fd, "rb")
+    dead_worker = (send_pipe, recv_pipe, 12345)
+    team.workers.append(dead_worker)
+    waited = []
+    monkeypatch.setattr(os, "waitpid", lambda pid, opts: waited.append(pid) or (pid, 0))
+    monkeypatch.setattr(team, "_add_worker", lambda: dead_worker)
+    results = [item for item in team.finish([(0, walk)]) if item is not None]
+    assert waited == [12345]
+    assert len(results) == 1
+    index, (_size, partial, _ms, complete, _dirs) = results[0]
+    assert index == 0 and partial is True and complete is False
+
+
+def test_team_finish_survives_dead_worker_broken_pipe(tmp_path, monkeypatch):
+    walk = fs.Walk([(1, str(tmp_path), 1)], [str(tmp_path)])
+    team = fs.Team(2)
+    sr_fd, sw_fd = os.pipe()
+    os.close(sr_fd)   # real broken pipe on flush and close
+    rr_fd, rw_fd = os.pipe()
+    os.close(rw_fd)
+    dead_worker = (os.fdopen(sw_fd, "wb"), os.fdopen(rr_fd, "rb"), 54321)
+    team.workers.append(dead_worker)
+    waited = []
+    monkeypatch.setattr(os, "waitpid", lambda pid, opts: waited.append(pid) or (pid, 0))
+    monkeypatch.setattr(team, "_add_worker", lambda: dead_worker)
+    results = [item for item in team.finish([(0, walk)]) if item is not None]
+    assert waited == [54321]
+    assert len(results) == 1
+    index, (_size, partial, _ms, complete, _dirs) = results[0]
+    assert index == 0 and partial is True and complete is False
+
+
+def test_walk_closes_fds_and_checks_root_device(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    for i in range(60):
+        d = root / f"d{i}"
+        d.mkdir()
+        (d / "f").write_bytes(b"x")
+    before = len(os.listdir("/proc/self/fd"))
+    info = os.lstat(root)
+    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], [str(root)])
+    walk.root = True
+    walk.go(1000)
+    after = len(os.listdir("/proc/self/fd"))
+    assert after - before < 10
+    assert walk.size == 60
+
+    bad = fs.Walk([(info.st_ino, str(root), info.st_dev + 1)], [str(root)])
+    bad.root = True
+    bad.go(10)
+    assert bad.gone is True and bad.result() is None
+
+    bad_ino = fs.Walk([(info.st_ino + 1, str(root), info.st_dev)], [str(root)])
+    bad_ino.root = True
+    bad_ino.go(10)
+    assert bad_ino.gone is True and bad_ino.result() is None
+
+
+def test_tmpfs_file_bind_mount_reports_unmeasured_and_autofs_skips_lstat(tmp_path, monkeypatch):
+    reg = tmp_path / "file"
+    reg.write_bytes(b"hello")
+    (tmp_path / "block").mkdir()
+    (tmp_path / "mounts").write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 0:50 /f {reg} rw - tmpfs tmpfs rw\n"
+    )
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    assert mounts.has_unmeasured_inside(str(tmp_path)) is True
+
+    auto = tmp_path / "auto"
+    child = auto / "target"
+    (tmp_path / "mounts").write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 0:60 / {auto} rw - autofs - rw\n"
+        f"3 2 8:2 / {child} rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    called = []
+    real_lstat = os.lstat
+
+    def spy_lstat(path, *args, **kwargs):
+        called.append(os.fspath(path))
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", spy_lstat)
+    assert mounts.has_unmeasured_inside(str(tmp_path)) is True
+    assert not any(p.startswith(str(auto)) for p in called)
+
+
+def test_out_of_order_bind_mounts_do_not_double_count(tmp_path):
+    disk = tmp_path / "devices/d2"
+    (disk / "queue").mkdir(parents=True)
+    (disk / "queue/rotational").write_text("0\n")
+    (tmp_path / "block").mkdir()
+    (tmp_path / "block/8:2").symlink_to(disk)
+
+    d1 = tmp_path / "d1"
+    sub = tmp_path / "sub"
+    d1.mkdir()
+    sub.mkdir()
+    # /dir1/sub appears BEFORE /dir1 in mountinfo
+    (tmp_path / "mounts").write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:2 /dir1/sub {sub} rw - ext4 /dev/sdb1 rw\n"
+        f"3 1 8:2 /dir1 {d1} rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    assert mounts.disks_inside(str(tmp_path)) == [str(d1)]
+    assert mounts.duplicate_disks_inside(str(tmp_path)) == [str(sub)]
+
+
+def test_nested_duplicate_bind_mount_does_not_hide_unmeasured(tmp_path):
+    view = tmp_path / "view"
+    a = view / "a"
+    x = a / "x"
+    secret = x / "secret"
+    secret.mkdir(parents=True)
+    (tmp_path / "block").mkdir()
+    (tmp_path / "mounts").write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:2 /dir1 {a} rw - ext4 /dev/sdb1 rw\n"
+        f"3 2 8:2 /dir1 {x} rw - ext4 /dev/sdb1 rw\n"
+        f"4 3 0:50 / {secret} rw - nfs4 srv:/exp rw\n"
+    )
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    assert mounts.has_unmeasured_inside(str(view)) is True
+
+
+def test_mounts_load_without_root_entry_does_not_crash(tmp_path):
+    (tmp_path / "block").mkdir()
+    (tmp_path / "mounts").write_text("2 1 8:2 / /mnt/data rw - ext4 /dev/sdb1 rw\n")
+    mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
+    assert "/mnt/data" in mounts._table
+

@@ -186,3 +186,33 @@ def test_immutable_distros_print_command(home, tool, expected):
         env={"HOME": str(home), "PATH": f"{home}/bin:/bin:/usr/bin"},
         capture_output=True, text=True, check=False)
     assert helper.returncode == 1 and expected in helper.stderr
+
+
+def test_install_case_insensitive_column_and_signal_cleanup(home):
+    (home / "columns").write_text("['name', 'foldersize::total']\n")
+    assert install(home).returncode == 0
+    assert (home / "columns").read_text() == "['name', 'foldersize::total']\n"
+    assert install(home, "--uninstall").returncode == 0
+    assert (home / "columns").read_text() == "['name']\n"
+
+    # Verify signal trap cleans up temp files on SIGTERM under dash/sh.
+    import signal
+    import time
+    (home / "bin/curl").write_text("#!/bin/sh\nsleep 10\n")
+    (home / "bin/curl").chmod(0o755)
+    with open(f"{REPOSITORY}/install.sh", encoding="utf-8") as script:
+        proc = subprocess.Popen(
+            ["sh", "-s", "--"],
+            stdin=script,
+            start_new_session=True,
+            env={"HOME": str(home), "PATH": f"{home}/bin:{os.environ['PATH']}"},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    ext_dir = home / ".local/share/nautilus-python/extensions"
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not list(ext_dir.glob(".folder_size.*")):
+        time.sleep(0.05)
+    assert list(ext_dir.glob(".folder_size.*"))
+    os.killpg(proc.pid, signal.SIGTERM)
+    proc.wait(timeout=5)
+    assert list(ext_dir.glob(".folder_size.*")) == []
+

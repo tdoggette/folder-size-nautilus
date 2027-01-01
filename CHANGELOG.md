@@ -4,6 +4,38 @@ What changed for people who use this. The newest version is first. To update, ru
 [install command](README.md#install) again. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.3.9 (2027-01-01)
+
+### Fixed
+- Replacing a folder or repointing a symlink while it is being measured — even if the helper crashes or the folder is
+  replaced with a regular file — no longer shows or saves the old folder's size or resting time under the new entry's
+  name, or leaves a replaced folder showing `?`.
+- Mounting or unmounting a filesystem inside a folder during a scan or while it rests no longer leaves an exact-looking
+  size without `≥` for up to 2 minutes (SSD) or an hour (HDD).
+- Folders replaced by a symlink just as they are opened or listed are no longer followed during measurement (directory
+  entries are checked relative to the opened directory descriptor); a root folder deleted and recreated on the same
+  disk before opening is caught by inode as well as device.
+- Mount paths, sources or options containing carriage returns, vertical tabs or form feeds no longer break reading
+  the mount table or cause a network share to look local; missing `/` entries no longer raise an error; deep non-cyclic
+  symlink chains stop at 40 hops.
+- Folders with tens of thousands of direct subdirectories no longer send unbounded watch lists that can stall Nautilus
+  before the watch limit applies.
+- Unmounting a hard drive from one waiting folder (or mounting one inside another) no longer lets a batch run multiple
+  parallel processes on a spinning hard drive, and a non-spinning job no longer starts alongside a spinning job on the
+  same disk; very large batches also account for mount lists in their size limit.
+- Bind-mounted regular files from another disk no longer hide a mounted directory of the same disk or add a false `≥`;
+  separate bind mounts of different folders from the same non-Btrfs disk are each counted; duplicate bind mounts inside
+  another mounted disk no longer hide unmeasured mounts beneath them.
+- A folder moved away and replaced while resting refreshes promptly on change instead of waiting out the old rest timer.
+- A worker process dying unexpectedly (including with a broken pipe) no longer crashes the whole measuring batch; a
+  failed subprocess launch releases stale watches.
+- `install.sh` now handles `FolderSize::total` case-insensitively when adding or removing the default column, and
+  cleans up temporary files if interrupted by `SIGINT`, `SIGTERM` or `SIGHUP`.
+- `benchmark/session.sh` rejects an unexpected `≥` and mismatched units on exact-size checks; CI workflows now use
+  `actions/checkout@v6`.
+- Clarified the README notes on watch limits, minimum hard-drive rest time, Nautilus 50 renames, and Btrfs/bind-mount
+  duplicate handling.
+
 ## 1.3.8 (2026-12-31)
 
 ### Fixed

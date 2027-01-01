@@ -82,12 +82,15 @@ download() {
 set_column() {
     command -v gsettings >/dev/null || return 0
     columns=$(gsettings get org.gnome.nautilus.list-view default-visible-columns) || return 0
-    case $1:$columns in
-        add:*"'$column'"*) return 0 ;;
+    lower=$(printf '%s\n' "$columns" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    lower_col=$(printf '%s\n' "$column" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    case $1:$lower in
+        add:*"'$lower_col'"*) return 0 ;;
         add:*"[]") columns="['$column']" ;;
         add:*"']") columns="${columns%]}, '$column']" ;;
-        remove:*"'$column'"*)
-            columns=$(printf '%s\n' "$columns" | sed "s/, '$column'//g; s/'$column', //g; s/'$column'//g") ;;
+        remove:*"'$lower_col'"*)
+            col_re="[Ff][Oo][Ll][Dd][Ee][Rr][Ss][Ii][Zz][Ee]::[Tt][Oo][Tt][Aa][Ll]"
+            columns=$(printf '%s\n' "$columns" | sed "s/, *'$col_re'//g; s/'$col_re', *//g; s/'$col_re'//g") ;;
         *) return 0 ;;
     esac
     gsettings set org.gnome.nautilus.list-view default-visible-columns "$columns" || true
@@ -114,6 +117,9 @@ mkdir -p "$folder"
 new=
 checksum=
 trap 'rm -f ${new:+"$new"} ${checksum:+"$checksum"}' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 new=$(mktemp "$folder/.folder_size.XXXXXX")
 checksum=$(mktemp "$folder/.folder_size_sha.XXXXXX")
 local=$(dirname -- "$0")/folder_size.py

@@ -66,22 +66,22 @@ are marked `≥`, without stopping the measured parts from updating by themselve
 
 ## Limits
 
-- **Very large folders.** Changes show by themselves in folders with up to 4,096
-  directories including the folder itself, and 16,384 in all, or fewer if your system
-  allows fewer. Beyond that, click in the folder or press F5.
+- **Very large folders.** Changes show by themselves in folders with up to a quarter of the total watch limit
+  (at most 4,096 directories including the folder itself). The total limit is 16,384, or a quarter of your system's
+  limit if that is lower. Beyond that, click in the folder or press F5.
 - **Slow folders.** After a folder was measured it rests before it is measured again, even if you click or
   press F5. The last size stays visible meanwhile, and nothing marks it as old.
   - On an SSD: 2 seconds if measuring took a tenth of a second, 20 seconds if it took 1 second, 2 minutes if it took 6 to 30
     seconds, and beyond that 4 times as long as it took. Large folders are measured by up to 4 processes at once, and
     resting uses the wall-clock time you waited.
-  - On a hard drive 50 times as long as it took, to spare the drive: 50 seconds for 1 second, and an hour for
+  - On a hard drive at least 2 seconds, and 50 times as long as it took, to spare the drive: 50 seconds for 1 second, and an hour for
     72 seconds or more. Only if measuring took over 15 minutes is it longer: 4 times as long as that. So a very large folder that
     keeps changing while you look at it can keep the drive busy for up to a fifth of the time. If other programs
     kept the drive busy meanwhile, that time counts too. The rest goes on while Nautilus is closed, up to 7 days,
     until the drive is unplugged or the computer restarts (except on ZFS or Linux older than 5.15).
   - ZFS doesn't tell which kind of drive it uses. If the computer has a hard drive, it is treated like one.
 - **Its own folder.** Where this keeps the sizes, in `~/.cache`, changes show after a click.
-- **Renamed folders.** A renamed folder is measured again, so a large one can show `…` for a while.
+- **Renamed folders.** A renamed folder is measured again, so a large one can show `…` for a while (in Nautilus 50 the old size stays shown meanwhile).
 - **exFAT and FAT on hard drives.** Common on USB drives. Folders there aren't measured and show
   what they do in the Size column: these formats don't tell where on the disk things are, so the drive would have to
   jump for every folder inside. With some older drivers, exFAT and NTFS look the same. Then NTFS is measured only if
@@ -107,19 +107,19 @@ are marked `≥`, without stopping the measured parts from updating by themselve
   can't be told from a real one. A disk of your own that is mounted inside a folder on a server isn't measured
   either, as the way to it leads through the server. If the whole system starts from a server, its local disks
   are still measured. If a network drive is connected right over a
-  folder that is being measured, its top level may be listed once. If your home folder is on a server, so are the extension's own two small
-  files.
+  folder that is being measured, its top level may be listed once. If your home folder is on a server, so are the extension's own files.
 - **Hard links.** If a folder holds a file with more than one name and that file is changed
   through a name outside the folder, the new size shows when you click in the folder. If the
   extra name outside was created after the folder was already scanned, press F5 instead
   (Linux doesn't report new outgoing hard links to the original folder).
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
-- **Other disks.** If the same filesystem or partition is mounted in two places inside a
-  folder, only the first is counted. Two separate partitions of the same physical disk are both
-  counted. A folder that shows up in a second place on its own disk, by way of a bind mount,
-  counts in both, as with `du`. On Btrfs every mounted part is counted, so files that are in
-  two of them count twice.
+- **Other disks.** If the same filesystem or subfolder is mounted in two places inside a
+  folder, only one is counted (the wider mount if one contains the other). Separate bind mounts of different folders from the same
+  disk, and separate partitions of the same physical disk, are each counted. A folder that
+  shows up in a second place on its own disk, by way of a bind mount, counts in both, as with
+  `du`. On Btrfs, two mounts of the same subvolume count once, while different subvolumes
+  (such as snapshots) and bind-mounted subfolders inside a subvolume are each counted when mounted separately.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
 
@@ -135,7 +135,7 @@ following its own instructions, on 30 December 2026.
 
 | | In short | Good if you want |
 |---|---|---|
-| **This one** (1.3.8; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
+| **This one** (1.3.9; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
 | [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus) (1.2.0) | A column with a lot around it: packages, automatic updates, settings, measuring ahead of time, KDE | an installation without a terminal, updates with the system's, or sizes ready before you look |
 | [nautilus-foldersize](https://github.com/kodejeet/nautilus-foldersize) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection, in grid view too |
 | [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) (1.1.0) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and a quick figure: it stops counting after 2 seconds, and the menu gives the exact size |

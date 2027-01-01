@@ -153,8 +153,9 @@ print("yes" if low and high and low.encode() < high.encode() else f"{low!r} vs {
             if [ "$sort_ok" = yes ]; then say "ok: $2"; else say "WRONG: $2: $sort_ok"; fi
             return
         fi
-        shown=$(tail -1 "$P_OUT.live" | grep -ao '[0-9.]* *[^ -~]*[kM]*B$' | grep -o '^[0-9.]*')
-        if [ "$shown" = "$1" ]; then say "ok: $2"; else say "WRONG: $2: $shown, not $1 kB"; fi
+        last=$(tail -1 "$P_OUT.live")
+        shown=$(printf '%s\n' "$last" | grep -aEo '[0-9.]+( |[^ -~])*[kK]i?B$' | grep -o '^[0-9.]*')
+        if [ "$shown" = "$1" ] && ! printf '%s\n' "$last" | grep -aq '≥'; then say "ok: $2"; else say "WRONG: $2: $last, not $1 kB"; fi
     }
     mkdir -p "$d/deep" "$FOLDER/beside"
     truncate -s 1000 "$d/a"

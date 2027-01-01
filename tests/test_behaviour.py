@@ -1185,7 +1185,7 @@ def test_a_disk_mounted_inside_is_noticed(extension, tmp_path, monkeypatch):
     run_for(0.3)
     assert extension._entries[file.path].next_scan == before
     extension._mounts._inside = {file.path: [
-        (file.path + "/disk", "ext4", "8:9", "8:9", "/dev/sdz")]}
+        (file.path + "/disk", "ext4", (b"8:9", b"/"), "8:9", "/dev/sdz")]}
     extension._mounts.on_change()
     assert run_until(lambda: extension._entries[file.path].next_scan > before)
 
@@ -1481,7 +1481,7 @@ def test_what_is_mounted_inside_does_not_keep_a_folder_from_being_watched(extens
     make(tmp_path / "d/a", 1000)
     make(tmp_path / "d/nas/b", 1000)
     path = str(tmp_path / "d")
-    extension._mounts._inside[path] = [(path + "/nas", "nfs4", "0:9", "0:9", "nas:/x")]
+    extension._mounts._inside[path] = [(path + "/nas", "nfs4", (b"0:9", b"/"), "0:9", "nas:/x")]
     file = show(extension, path)
     extension.get_background_items(FakeFile(tmp_path))
     assert run_until(lambda: extension._entries[path].covered)
@@ -1497,7 +1497,7 @@ def test_what_is_mounted_inside_does_not_keep_a_folder_from_being_watched(extens
 def test_a_disk_mounted_twice_inside_counts_once(extension, tmp_path, monkeypatch, order):
     """Also if the folders inside, which hold one of the two each, are shown as well."""
     paths = [str(tmp_path / name) for name in ("d", "d/a", "d/b")]
-    twice = [(f"{path}/disk", "ext4", "8:9", "8:9", "/dev/sdx9") for path in paths[1:]]
+    twice = [(f"{path}/disk", "ext4", (b"8:9", b"/"), "8:9", "/dev/sdx9") for path in paths[1:]]
     extension._mounts._inside.update(zip(paths, (twice, twice[:1], twice[1:])))
     commands = []
     start = fs.Job.__init__
@@ -1951,14 +1951,14 @@ def test_sizes_are_right_after_much_has_changed(extension, tmp_path, seed):
 def test_root_deleted_before_scandir_is_unknown(tmp_path, monkeypatch):
     root = tmp_path / "gone"
     root.mkdir()
-    real_scandir = os.scandir
+    real_open = os.open
 
-    def vanish(path):
+    def vanish(path, flags, *args, **kwargs):
         if str(path) == str(root):
             raise FileNotFoundError(str(root))
-        return real_scandir(path)
+        return real_open(path, flags, *args, **kwargs)
 
-    monkeypatch.setattr(os, "scandir", vanish)
+    monkeypatch.setattr(os, "open", vanish)
     res = [item for item in fs.measure([str(root)], 1) if isinstance(item, tuple)]
     assert res == [(0, None)]
 
@@ -1978,7 +1978,9 @@ def test_unmounted_subvolume_is_partial_but_watched(tmp_path, monkeypatch):
             self.st_size = info.st_size
 
     monkeypatch.setattr(os, "lstat", lambda path, *a, **kw: (
-        FakeStat(real_lstat(path), 999999) if str(path) == sub else real_lstat(path, *a, **kw)))
+        FakeStat(real_lstat(path, *a, **kw), 999999)
+        if str(path) == sub or (str(path) == "sub" and kw.get("dir_fd") is not None)
+        else real_lstat(path, *a, **kw)))
     monkeypatch.setattr(fs.Walk, "limit", 10)
     monkeypatch.setattr(fs.Walk, "duplicates", frozenset())
     res = list(fs.measure([str(tmp_path / "d")], 1))
@@ -2006,15 +2008,17 @@ def test_mixed_spinning_jobs_resume_paused_job(tmp_path, monkeypatch, endless):
         run_for(0.05)
         if name == "b":
             spinning = False   # simulate unmounting nested HDD before job 2 starts
-    assert run_until(lambda: len(endless) == 3)
-    job0, job1, job2 = endless
-    assert job0.paused and not job1.paused and not job2.paused
+    assert run_until(lambda: len(endless) == 2)
+    job0, job1 = endless
+    assert job0.paused and not job1.paused
+    run_for(0.2)
+    assert len(endless) == 2   # non-spinning job waits until spinning jobs finish
     job1._process.force_exit()
-    assert run_until(lambda: job1 not in ext._scanner._disks["disk"].jobs)
-    assert job0.paused   # job2 is still on top
-    job2._process.force_exit()
-    assert run_until(lambda: not job0.paused)
-    assert state(job0) != "T" and files
+    assert run_until(lambda: job1 not in ext._scanner._disks["disk"].jobs and not job0.paused)
+    assert len(endless) == 2 and state(job0) != "T"
+    job0._process.force_exit()
+    assert run_until(lambda: len(endless) == 3 and not endless[2].paused)
+    assert files
 
 
 def test_shown_in_is_cleared_when_opening_parent_with_column_hidden(extension, tmp_path,
@@ -2338,4 +2342,233 @@ def test_watches_interleaved_sharing_cannot_exceed_limit(tmp_path):
     watches.keep(entry_b, kept_b)
     assert ok_b is False
     assert len(watches) <= 4
+
+
+def test_mid_scan_folder_replacement_discards_stale_result_and_rest(extension, tmp_path,
+                                                                    monkeypatch, scans):
+    folder = tmp_path / "d"
+    old_dir = tmp_path / "old"
+    make(folder / "a", 5000)
+    monkeypatch.setattr(fs, "MIN_INTERVAL", 5)
+    file = show(extension, folder)
+    assert run_until(lambda: len(scans) == 1 and extension._entries[file.path].measured_at > 0)
+    # Replace folder with a brand-new folder while scan is in flight.
+    folder.rename(old_dir)
+    make(folder / "b", 100)
+    extension.update_file_info(file)
+    assert run_until(lambda: idle(extension) and file.shown == "100 bytes")
+    assert len(scans) >= 2
+    saved = extension._saved.get(file.path)
+    assert saved == (100, False)
+
+
+def test_mid_scan_and_resting_mount_change_does_not_show_stale_exact_size(extension, tmp_path,
+                                                                          monkeypatch, scans):
+    folder = tmp_path / "d"
+    make(folder / "a", 1000)
+    monkeypatch.setattr(fs, "MIN_INTERVAL", 5)
+    file = show(extension, folder)
+    file.extension = extension
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    assert entry.next_scan > time.monotonic() + 2
+
+    # Simulate an unmeasured mount appearing inside folder while resting.
+    unmeasured = True
+    orig_around = extension._mounts.around
+    orig_has = extension._mounts.has_unmeasured_inside
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda p: (orig_around(p)[0], [("m", "nfs4", (b"0:9", b"/"), "0:9", "s:/")]
+                                   if unmeasured and p == entry.real else orig_around(p)[1]))
+    monkeypatch.setattr(extension._mounts, "has_unmeasured_inside",
+                        lambda p: True if unmeasured and p == entry.real else orig_has(p))
+    extension._mounts_changed()
+    assert entry.next_scan == 0
+    assert entry.total == (1000, True) and entry.text.replace("\xa0", " ").endswith("≥ 1.0 kB")
+    assert run_until(lambda: idle(extension) and len(scans) >= 2)
+    assert "≥" in file.shown
+
+
+def test_folder_replaced_by_regular_file_while_busy_does_not_overwrite_size(extension, tmp_path,
+                                                                            scans):
+    folder = tmp_path / "d"
+    make(folder / "a", 77777)
+    file = show(extension, folder)
+    assert run_until(lambda: len(scans) == 1 and extension._entries[file.path].busy)
+    entry = extension._entries[file.path]
+    shutil.rmtree(folder)
+    folder.write_bytes(b"hello")
+    extension.update_file_info(file)
+    assert file.shown == "5 bytes"
+    assert run_until(lambda: idle(extension))
+    run_for(0.2)
+    assert file.shown == "5 bytes"
+    assert entry.left_alone is True
+
+
+def test_scanner_re_evaluates_spinning_per_entry_in_batch(extension, tmp_path, monkeypatch):
+    ssd_dir = tmp_path / "ssd_dir"
+    hdd_dir = tmp_path / "hdd_dir"
+    ssd_dir.mkdir()
+    hdd_dir.mkdir()
+    disk_map = {str(ssd_dir): ("disk_hdd", True), str(hdd_dir): ("disk_hdd", True)}
+    monkeypatch.setattr(extension._mounts, "disk_to_spare",
+                        lambda p: disk_map.get(p, ("disk_ssd", False)))
+    launched = []
+    orig_init = fs.Job.__init__
+
+    def spy_init(self, command, entries, *args, **kwargs):
+        launched.append((command, [e.real for e in entries], kwargs.get("spinning")))
+        orig_init(self, command, entries, *args, **kwargs)
+
+    monkeypatch.setattr(fs.Job, "__init__", spy_init)
+    f1 = show(extension, ssd_dir)
+    f2 = show(extension, hdd_dir)
+    # Before START_DELAY fires, ssd_dir moves off the HDD.
+    disk_map[str(ssd_dir)] = ("disk_ssd", False)
+    assert run_until(lambda: idle(extension) and f1.shown and f2.shown)
+    for command, paths, spinning in launched:
+        if str(hdd_dir) in paths:
+            assert spinning is True
+            idx = command.index(str(extension._scanner.max_directories)) + 1
+            assert command[idx] == "1"
+
+
+def test_resting_entry_moved_away_resets_rest_on_change(extension, tmp_path, monkeypatch, scans):
+    folder = tmp_path / "d"
+    other = tmp_path / "other"
+    make(folder / "a", 1000)
+    monkeypatch.setattr(fs, "MIN_INTERVAL", 60)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    assert entry.next_scan > time.monotonic() + 30
+    folder.rename(other)
+    make(folder / "b", 2000)
+    extension._changed(entry, True)
+    assert entry.next_scan == 0
+    assert run_until(lambda: idle(extension) and len(scans) >= 2 and file.shown == "2.0 kB")
+
+
+def test_opening_subfolder_directly_clears_shown_in(extension, tmp_path, monkeypatch):
+    make(tmp_path / "a/other/x", 100)
+    make(tmp_path / "a/b/c/y", 200)
+    shown_map = {str(tmp_path / "a"): True, str(tmp_path / "a/b"): False}
+    monkeypatch.setattr(FakeVisibility, "showing_in",
+                        lambda _self, folder: shown_map.get(folder, True))
+    extension.get_background_items(FakeFile(tmp_path / "a"))
+    other = show(extension, tmp_path / "a/other")
+    sub = show(extension, tmp_path / "a/b/c")
+    entry = extension._entries[sub.path]
+    assert extension._visible(entry) is True and entry.shown_in == str(tmp_path / "a")
+    # Opening /a/b directly with hidden column clears shown_in in O(1) so collapsing /a/b stops measuring.
+    extension.get_background_items(FakeFile(tmp_path / "a/b"))
+    assert extension._visible(entry) is False
+    assert entry.shown_in is None
+    assert other and sub
+
+
+def test_scanner_start_all_rebuckets_to_new_disk_without_runtime_error(extension, tmp_path,
+                                                                       monkeypatch):
+    folder = tmp_path / "d"
+    make(folder / "a", 1234)
+    current = {"disk": ("disk_old", False)}
+    monkeypatch.setattr(extension._mounts, "disk_to_spare", lambda _p: current["disk"])
+    file = show(extension, folder)
+    scanner = extension._scanner
+    assert "disk_old" in scanner._disks
+    current["disk"] = ("disk_brand_new", False)
+    scanner._start_all()
+    assert "disk_brand_new" in scanner._disks
+    assert run_until(lambda: idle(extension) and file.shown == "1.2 kB")
+
+
+def test_changed_missing_folder_while_busy_bumps_generation(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "d"
+    other = tmp_path / "other"
+    make(folder / "a", 5000)
+    monkeypatch.setattr(fs, "MIN_INTERVAL", 60)
+    file = show(extension, folder)
+    entry = extension._entries[file.path]
+    entry.busy = True
+    gen_before = entry.generation
+    folder.rename(other)
+    make(folder / "b", 100)
+    extension._changed(entry, True)
+    assert entry.generation > gen_before
+    assert entry.identity is None and entry.total is None
+    # Old in-flight scan result must be discarded as stale (no saved size, no rest timer).
+    extension._show_result(entry, (5000, False, 10, True, b""), None,
+                           stale=(gen_before != entry.generation))
+    assert entry.total is None
+    assert entry.next_scan == 0
+    assert extension._saved.get(file.path) is None
+
+
+def test_helper_crash_after_replacement_does_not_save_old_size(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "d"
+    old_dir = tmp_path / "old"
+    make(folder / "a", 100_000)
+    monkeypatch.setattr(fs, "MIN_INTERVAL", 60)
+    file = show(extension, folder)
+    file.extension = extension
+    assert run_until(lambda: idle(extension) and file.shown == "100.0 kB")
+    entry = extension._entries[file.path]
+    old_gen = entry.generation
+    folder.rename(old_dir)
+    make(folder / "b", 50)
+    # Simulate _watch_level detecting the in-place replacement while a job is in flight.
+    entry.busy = True
+    entry.mounts = extension._mounts.around(entry.real)
+    job = type("FakeJob", (), {
+        "entries": {0: entry},
+        "watching": {0},
+        "watches": {0: set()},
+        "watch_ok": {0: True},
+        "replaced": set(),
+        "generations": {0: old_gen},
+        "stopped": False,
+        "exit_status": -9,
+    })()
+    extension._watch_level(job, [(0, [os.fsencode(entry.real)])])
+    assert entry.total is None and entry.text is None
+    assert entry.generation > old_gen and 0 in job.replaced
+    saved_before = extension._saved.get(file.path)
+    extension._scanner._ended(job)
+    assert extension._saved.get(file.path) == saved_before
+    assert entry.total is None
+    assert entry.next_scan == 0
+    # _text_for (F5) must not report the old 100.0 kB size.
+    assert extension._text_for(file) != fs.format_total(100_000)
+
+
+def test_folder_replaced_by_file_via_changed_shows_file_size(extension, tmp_path):
+    folder = tmp_path / "d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    file.extension = extension
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    shutil.rmtree(folder)
+    folder.write_bytes(b"hello")
+    assert run_until(lambda: idle(extension) and file.shown == "5 bytes")
+
+
+def test_scanner_blocks_non_spinning_job_while_spinning_job_active(extension, tmp_path,
+                                                                 monkeypatch):
+    d1 = tmp_path / "d1"
+    d2 = tmp_path / "d2"
+    d1.mkdir()
+    d2.mkdir()
+    entry = fs.Entry(str(d2))
+    entry.real = str(d2)
+    entry.busy = True
+    disk = fs.Disk("shared_dev")
+    fake_spinning = type("FakeSpinningJob", (), {"spinning": True, "paused": False})()
+    disk.jobs.append(fake_spinning)
+    disk.waiting[entry.path] = entry
+    extension._scanner._disks["shared_dev"] = disk
+    monkeypatch.setattr(extension._mounts, "disk_to_spare", lambda _p: ("shared_dev", False))
+    monkeypatch.setattr(extension._scanner, "_wanted", lambda _e: True)
+    extension._scanner._start(disk)
+    assert len(disk.jobs) == 1 and entry.path in disk.waiting
 
