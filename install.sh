@@ -113,7 +113,7 @@ has_bindings || fail "this needs Nautilus 43 or later"
 mkdir -p "$folder"
 new=
 checksum=
-trap 'rm -f "$new" "$checksum"' EXIT
+trap 'rm -f ${new:+"$new"} ${checksum:+"$checksum"}' EXIT
 new=$(mktemp "$folder/.folder_size.XXXXXX")
 checksum=$(mktemp "$folder/.folder_size_sha.XXXXXX")
 local=$(dirname -- "$0")/folder_size.py

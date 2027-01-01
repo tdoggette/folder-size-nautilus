@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 | Text | Meaning |
 |---|---|
 | `1.2 GB` | Total size of the files inside. A file with several hard links counts once. |
-| `≥ 1.2 GB` | Part of the folder can't be read, so the real total may be larger. |
+| `≥ 1.2 GB` | Part of the folder can't be read or isn't included, so the real total may be larger. |
 | `…` | Being measured for the first time. |
 | as in the Size column, such as `12 items` or `—` | Not measured: a link, a system folder such as `/proc`, anything on a network drive, or a folder on a hard drive with exFAT or FAT. |
 | `?` | Measuring failed and no earlier size is known, or the folder has gone. Also for new folders after an update, until you restart Nautilus. |

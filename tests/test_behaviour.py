@@ -2184,9 +2184,9 @@ def test_saved_sizes_serialize_overlapping_writes(tmp_path, monkeypatch):
 
 def test_text_of_nautilus_handles_huge_and_bidi_numbers(extension, share):
     huge = FakeFile(share / "huge")
-    huge.attributes.update(size="10 EB", size_detail="10 EB (10,000,000,000,000,000,000 bytes)")
+    huge.attributes.update(size="20 EB", size_detail="20 EB (20,000,000,000,000,000,000 bytes)")
     extension.update_file_info(huge)
-    assert huge.attributes[fs.ATTRIBUTE].startswith(fs.sort_key(10_000_000_000_000_000_000))
+    assert huge.attributes[fs.ATTRIBUTE].startswith(fs.sort_key(2 ** 64 - 1))
     bidi = FakeFile(share / "bidi")
     bidi.attributes.update(size="1.2 kB", size_detail="1\u200f,234 bytes")
     extension.update_file_info(bidi)
@@ -2286,4 +2286,33 @@ def test_is_there_rejects_regular_file_with_reused_inode(extension, tmp_path, mo
 
     monkeypatch.setattr(os, "lstat", fake_lstat)
     assert extension._is_there(entry) is False
+
+
+def test_crashed_helper_does_not_retry_loop(extension, tmp_path, monkeypatch, scans):
+    make(tmp_path / "d/a", 1000)
+    monkeypatch.setattr(extension._scanner, "_command", ["sh", "-c", "exit 1"])
+    file = show(extension, tmp_path / "d")
+    assert run_until(lambda: idle(extension))
+    entry = extension._entries[file.path]
+    assert entry.timer == 0 and entry.changed is False and len(scans) == 1
+    run_for(0.3)
+    assert len(scans) == 1
+
+
+def test_watches_watch_more_cannot_exceed_limit_when_rekeeping(tmp_path):
+    watches = fs.Watches(lambda *_a: None)
+    watches.limit = 4
+    dirs = {}
+    for name in ("old1", "old2", "other1", "other2", "new1", "new2"):
+        path = tmp_path / name
+        path.mkdir()
+        dirs[name] = str(path)
+    entry_a = fs.Entry(str(tmp_path / "a"))
+    entry_b = fs.Entry(str(tmp_path / "b"))
+    assert watches.watch(entry_a, [dirs["old1"], dirs["old2"]])
+    assert watches.watch(entry_b, [dirs["other1"], dirs["other2"]])
+    assert len(watches) == 4
+    complete = watches.watch(entry_a, [dirs["new1"], dirs["new2"], dirs["old1"]])
+    assert complete is False
+    assert len(watches) <= 4
 

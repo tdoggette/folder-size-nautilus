@@ -1071,6 +1071,9 @@ class Watches:
                     break
             elif number in entry.watches and number not in kept:
                 if self._owners.get(number) == (entry,):
+                    if len(self._owners) - reclaimable >= self.limit:
+                        complete = False
+                        break
                     reclaimable -= 1
             kept.add(number)
             entry.watches.add(number)
@@ -1497,6 +1500,7 @@ class Scanner:
                         self._on_outdated(entry)
             return
         for entry in job.entries.values():
+            entry.busy = False
             if self._on_abort:
                 self._on_abort(entry)
             if not job.stopped:
