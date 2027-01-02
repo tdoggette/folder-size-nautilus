@@ -39,7 +39,7 @@ class Walk:
     It goes level by level, and through each in order of inode number. On a hard drive
     that is several times faster than the order that directories list things in."""
 
-    skip = include = duplicates = frozenset()
+    skip = include = frozenset()
     limit = 0            # maximum directories for complete watching
     stable_inodes = True
     parent = os.getppid()
@@ -97,7 +97,7 @@ class Walk:
                         self.gone = True
                     elif info.st_dev == device:
                         self.partial = self.read_error = True
-                    elif path not in self.duplicates:
+                    else:
                         self.partial = True
                     return
                 with os.scandir(fd) as items:
@@ -131,7 +131,7 @@ class Walk:
                     if info.st_dev == device or child in self.include:
                         self.found.append((info.st_ino, child, info.st_dev))
                         self.directories += 1
-                    elif child not in self.duplicates:
+                    else:
                         self.partial = True   # unmounted Btrfs subvolume or other hidden filesystem
             self.size += size
         finally:
@@ -424,7 +424,7 @@ def note_pause(*_args):
 VERSION_MISMATCH = 75
 
 
-def main(version, limit, workers, skipped, included, duplicated, watch_count, stable, *paths):
+def main(version, limit, workers, skipped, included, watch_count, stable, *paths):
     # After an update, Nautilus goes on with the old extension until it is restarted, but this
     # is the new file. If they disagreed about what follows, sizes could be wrong.
     if version != __version__:
@@ -433,17 +433,14 @@ def main(version, limit, workers, skipped, included, duplicated, watch_count, st
     if int(workers) == 1:   # only on a spinning disk are there pauses
         import signal   # this takes a third of the time that Python needs to start
         signal.signal(signal.SIGCONT, note_pause)
-    skipped, included = int(skipped), int(included)
-    duplicated, watch_count = int(duplicated), int(watch_count)
+    skipped, included, watch_count = int(skipped), int(included), int(watch_count)
     Walk.limit = int(limit)
     Walk.stable_inodes = bool(int(stable))
     Walk.skip = frozenset(paths[:skipped])
     end_include = skipped + included
-    end_dup = end_include + duplicated
-    end_watch = end_dup + watch_count
+    end_watch = end_include + watch_count
     Walk.include = frozenset(paths[skipped:end_include])
-    Walk.duplicates = frozenset(paths[end_include:end_dup])
-    watch_indices = {int(value) for value in paths[end_dup:end_watch]}
+    watch_indices = {int(value) for value in paths[end_include:end_watch]}
 
     def write(data):
         sys.stdout.buffer.write(data)
@@ -599,7 +596,6 @@ class Mounts:
         self._real = {}     # directory: where it really is
         self._non_dir = {}  # mount point: whether it is not a directory
         self._inside = {}   # directory, "" for "/": the mounts somewhere inside it, with their rows
-        self._self_mounts = {}
         self._plans = {}
         # The way to a disk that is mounted inside a share leads through the server. What the system
         # itself is on doesn't count, nor do autofs, which only mounts things, and /dev.
@@ -615,38 +611,6 @@ class Mounts:
             if outer != "/" and outer_type not in LOCAL_FS | {"autofs", "devtmpfs"}:
                 label = outer_type if outer_type.startswith("behind ") else "behind " + outer_type
                 self._table[point] = (label, *self._table[point][1:])
-            fstype, identity, *_ = self._table[point]
-            if fstype in DISK_FS and identity:
-                anc = outer
-                while anc in self._table:
-                    anc_type, anc_id, *_ = self._table[anc]
-                    if anc_type not in DISK_FS or not anc_id or anc_id[0] != identity[0]:
-                        break
-                    rel = os.fsencode(point[len(anc.rstrip("/")):])
-                    fs_path = (anc_id[1].rstrip(b"/") + rel) or b"/"
-                    same_or_narrower = (
-                        identity[1] == anc_id[1] if fstype == "btrfs"
-                        else identity[1] == anc_id[1]
-                        or identity[1].startswith(anc_id[1].rstrip(b"/") + b"/"))
-                    if (same_or_narrower and fs_path != identity[1]
-                            and fs_path.startswith(identity[1].rstrip(b"/") + b"/")):
-                        self._self_mounts[point] = anc
-                        break
-                    if anc == "/":
-                        break
-                    parent = os.path.dirname(anc)
-                    while parent not in self._table and parent != "/":
-                        parent = os.path.dirname(parent)
-                    if parent not in self._table:
-                        break
-                    parent_type, parent_id, *_ = self._table[parent]
-                    if parent_type not in DISK_FS or not parent_id or parent_id[0] != anc_id[0]:
-                        break
-                    anc_rel = os.fsencode(anc[len(parent.rstrip("/")):])
-                    anc_fs_path = (parent_id[1].rstrip(b"/") + anc_rel) or b"/"
-                    if anc_fs_path != anc_id[1]:
-                        break
-                    anc = parent
         for point, row in self._table.items():
             mount, folder = (point, *row), point.rstrip("/")
             while folder:
@@ -795,7 +759,7 @@ class Mounts:
 
     def has_unmeasured_inside(self, path):
         """Whether something reachable inside path is omitted from its total."""
-        return self._mount_plan(path)[3]
+        return self._mount_plan(path)[2]
 
     def disk(self, path):
         """(name, spinning) of the disk that holds path."""
@@ -921,32 +885,20 @@ class Mounts:
         return self._non_dir[point]
 
     @staticmethod
-    def _mount_order(mount):
-        identity = mount[2]
-        return (len(identity[1]) if identity else 0, mount[0].count("/"))
+    def _root_covers(outer_root, inner_root):
+        return outer_root == inner_root or inner_root.startswith(outer_root.rstrip(b"/") + b"/")
 
-    @staticmethod
-    def _same_as_own(fstype, identity, own):
-        return identity == own if fstype == "btrfs" else bool(own) and identity[0] == own[0]
-
-    @staticmethod
-    def _parent_identity(point, mounts, own):
-        best_len, best_id = -1, own
-        for other, _fstype, other_id, *_ in mounts:
-            if len(other) > best_len and point.startswith(other.rstrip("/") + "/"):
-                best_len, best_id = len(other), other_id
-        return best_id
-
-    @staticmethod
-    def _covered_by(fstype, identity, point, seen):
-        prefix = point.rstrip("/") + "/"
-        if fstype == "btrfs":
-            return any(seen_id == identity and not (seen_point and seen_point.startswith(prefix))
-                       for seen_id, seen_point in seen)
-        dev, root = identity
-        return any(d == dev and (r == root or root.startswith(r.rstrip(b"/") + b"/"))
-                   and not (seen_point and seen_point.startswith(prefix))
-                   for (d, r), seen_point in seen)
+    def _is_inplace(self, point, identity):
+        anc = os.path.dirname(point)
+        while anc not in self._table and anc != "/":
+            anc = os.path.dirname(anc)
+        if anc not in self._table:
+            return False
+        anc_type, anc_id, *_ = self._table[anc]
+        if anc_type not in DISK_FS or not anc_id or anc_id[0] != identity[0]:
+            return False
+        rel = os.fsencode(point[len(anc.rstrip("/")):])
+        return ((anc_id[1].rstrip(b"/") + rel) or b"/") == identity[1]
 
     def _mount_point(self, path):
         cur = path.rstrip("/") or "/"
@@ -955,89 +907,93 @@ class Mounts:
         return cur if cur in self._table else None
 
     def _compute_plan(self, path, mounts, mp_P, fstype_P, own):
-        """(included, duplicates, self_mounts, unmeasured) reachable below path."""
+        """(included, skipped_disks, unmeasured) reachable below path.
+
+        Ordinary separate disks, Btrfs subvolumes, and in-place bind mounts are
+        included. Repeated mounts are skipped; overlapping or ambiguous mounts are
+        skipped and mark the folder >= instead of risking a wrong exact size."""
         fs_P = None
         if (mp_P is not None and isinstance(own, tuple) and len(own) == 2
                 and isinstance(own[1], bytes)):
             rel_P = os.fsencode(path.rstrip("/")[len(mp_P.rstrip("/")):])
             fs_P = (own[1].rstrip(b"/") + rel_P) or b"/"
-        own_effective = (own[0], fs_P) if fs_P is not None else own
-        own_seen = {(own_effective, None)} if own_effective else set()
+        own_id = (own[0], fs_P) if fs_P is not None else own
 
-        def covers_path(fstype, identity):
-            if fs_P is None or not identity or identity[0] != own[0]:
-                return False
-            if fstype == "btrfs":
-                return identity[1] == own[1] and fs_P != own[1]
-            return fs_P != identity[1] and fs_P.startswith(identity[1].rstrip(b"/") + b"/")
-
+        ordered = sorted(mounts, key=lambda m: (m[0].count("/"), len(m[2][1]) if m[2] else 0))
         fixed_blocked = {point.rstrip("/") + "/" for point, fstype, *_ in mounts
                          if fstype not in DISK_FS}
-        for point, fstype, identity, *where in mounts:
-            if (fstype in DISK_FS and not any(point.startswith(p) for p in fixed_blocked)
-                    and self._scattered(fstype, identity, *where)
-                    and not self._is_non_dir_mount(point, fstype)):
-                fixed_blocked.add(point.rstrip("/") + "/")
-        ordered = sorted(mounts, key=self._mount_order)
-        dup_blocked = set()
-        for _ in range(len(ordered) + 1):
-            seen = set(own_seen)
-            blocked = fixed_blocked | dup_blocked
-            new_dup = set()
-            for point, fstype, identity, *where in ordered:
-                if (fstype not in DISK_FS or any(point.startswith(prefix) for prefix in blocked)
-                        or self._is_non_dir_mount(point, fstype)
-                        or self._scattered(fstype, identity, *where)):
-                    continue
-                if point in self._self_mounts:
-                    new_dup.add(point.rstrip("/") + "/")
-                    continue
-                if self._same_as_own(fstype, identity, self._parent_identity(point, mounts, own)):
-                    seen.add((identity, point))
-                    continue
-                if covers_path(fstype, identity) or self._covered_by(fstype, identity, point, seen):
-                    new_dup.add(point.rstrip("/") + "/")
-                else:
-                    seen.add((identity, point))
-            if new_dup == dup_blocked:
-                break
-            dup_blocked = new_dup
-        blocked = fixed_blocked | dup_blocked
-        seen = set(own_seen)
-        raw_own_seen = {(own, None)} if own else set()
-        included, duplicates, self_mounts = set(), set(), set()
-        unmeasured = False
+        non_dir, scattered = set(), set()
         for point, fstype, identity, *where in ordered:
-            if (fstype not in DISK_FS or any(point.startswith(prefix) for prefix in blocked)
-                    or self._is_non_dir_mount(point, fstype)
-                    or self._scattered(fstype, identity, *where)):
+            if fstype not in DISK_FS or any(point.startswith(p) for p in fixed_blocked):
                 continue
-            if point in self._self_mounts:
-                duplicates.add(point)
-                self_mounts.add(point)
-                if not self._covered_by(fstype, identity, point, seen):
-                    unmeasured = True
-            elif self._same_as_own(fstype, identity, self._parent_identity(point, mounts, own)):
-                if self._covered_by(fstype, identity, point, seen | raw_own_seen):
-                    duplicates.add(point)
-                    seen.add((identity, point))
-                else:
-                    seen.add((identity, point))
-                    included.add(point)
-            elif covers_path(fstype, identity):
-                duplicates.add(point)
+            if self._is_non_dir_mount(point, fstype):
+                non_dir.add(point)
+            elif self._scattered(fstype, identity, *where):
+                scattered.add(point)
+                fixed_blocked.add(point.rstrip("/") + "/")
+        seen = [own_id] if (fstype_P in DISK_FS and own_id) else []
+        included, skipped = set(), set()
+        skipped_prefixes, skipped_descendants = [], []
+        unmeasured = False
+
+        def is_covered(fstype, identity):
+            if fstype == "btrfs":
+                return any(d == identity[0] and r == identity[1] for d, r in seen)
+            return any(d == identity[0] and self._root_covers(r, identity[1]) for d, r in seen)
+
+        allow_btrfs_parent = fstype_P == "btrfs" and mp_P == "/" and bool(own)
+        for point, fstype, identity, *_ in ordered:
+            if (fstype not in DISK_FS or point in non_dir
+                    or any(point.startswith(p) for p in fixed_blocked)):
+                continue
+            if point in scattered:
+                skipped.add(point)
                 unmeasured = True
-            elif self._covered_by(fstype, identity, point, seen):
-                duplicates.add(point)
+                continue
+            if any(point.startswith(p) for p in skipped_prefixes):
+                skipped_descendants.append((point, fstype, identity))
+                continue
+            if identity and self._is_inplace(point, identity):
+                if fstype == "btrfs":
+                    included.add(point)
+                    seen.append(identity)
+                continue
+            if identity and is_covered(fstype, identity):
+                skipped.add(point)
+                skipped_prefixes.append(point.rstrip("/") + "/")
+                continue
+            if fstype == "btrfs":
+                exempt_root = (allow_btrfs_parent and own[0] == identity[0]
+                               and not self._root_covers(own[1], identity[1])) if identity else False
+                overlaps = bool(identity) and any(
+                    d == identity[0] and (
+                        self._root_covers(r, identity[1])
+                        or (self._root_covers(identity[1], r)
+                            and not (exempt_root and (d, r) == own_id)))
+                    for d, r in seen)
             else:
-                seen.add((identity, point))
-                included.add(point)
+                overlaps = bool(identity) and any(
+                    d == identity[0] and self._root_covers(identity[1], r) for d, r in seen)
+            if overlaps:
+                skipped.add(point)
+                skipped_prefixes.append(point.rstrip("/") + "/")
+                unmeasured = True
+                continue
+            included.add(point)
+            if identity:
+                seen.append(identity)
+
+        if not unmeasured:
+            for _point, fstype, identity in skipped_descendants:
+                if not (identity and is_covered(fstype, identity)):
+                    unmeasured = True
+                    break
+
         autofs = []
         if not unmeasured:
-            for point, fstype, identity, *where in mounts:
-                if fstype.startswith("behind ") or any(point.startswith(p) for p in fixed_blocked):
-                    continue
-                if self._is_non_dir_mount(point, fstype):
+            for point, fstype, *_ in mounts:
+                if (fstype.startswith("behind ") or point in non_dir
+                        or any(point.startswith(p) for p in fixed_blocked)):
                     continue
                 if fstype not in DISK_FS:
                     if fstype == "autofs":
@@ -1045,11 +1001,7 @@ class Mounts:
                     elif fstype not in PSEUDO_FS:
                         unmeasured = True
                         break
-                elif self._scattered(fstype, identity, *where):
-                    unmeasured = True
-                    break
-                elif (any(point.startswith(p) for p in dup_blocked)
-                      and not self._covered_by(fstype, identity, point, seen)):
+                elif point in scattered:
                     unmeasured = True
                     break
         if not unmeasured and autofs:
@@ -1058,14 +1010,13 @@ class Mounts:
                 and any(point.startswith(prefix) for prefix in autofs)
                 for point, fstype, *_ in mounts)
         return ([point for point, *_ in mounts if point in included],
-                [point for point, *_ in mounts if point in duplicates],
-                [point for point, *_ in mounts if point in self_mounts],
+                [point for point, *_ in mounts if point in skipped],
                 unmeasured)
 
     def _mount_plan(self, path):
         mounts = self._mounts_inside(path)
         if not mounts:
-            return [], [], [], False
+            return [], [], False
         own_row = self._find(path)
         fstype_P, own = own_row[0], own_row[1]
         mp_P = self._mount_point(path)
@@ -1080,13 +1031,13 @@ class Mounts:
         """Mount points reachable below path whose files its own filesystem doesn't hold."""
         return self._mount_plan(path)[0]
 
-    def duplicate_disks_inside(self, path):
-        """Mount points reachable below path whose files are already counted elsewhere."""
+    def skipped_disks_inside(self, path):
+        """Disk mount points below path that must be skipped without touching."""
         return self._mount_plan(path)[1]
 
-    def self_mounts_inside(self, path):
-        """Same-device mounts nested inside an ancestor mount they duplicate."""
-        return self._mount_plan(path)[2]
+    def skipped_inside(self, path):
+        """All mount points below path that the helper must skip."""
+        return list(dict.fromkeys([*self.others_inside(path), *self.skipped_disks_inside(path)]))
 
 
 class SavedSizes:
@@ -1236,7 +1187,6 @@ class Watches:
     def __init__(self, on_change):
         self._on_change = on_change
         self._owners = {}   # inotify's number: the entries it is for, usually one
-        self._active_kept = {}
         self._fd = -1
         self.limit = 0
         try:
@@ -1266,17 +1216,11 @@ class Watches:
     def __len__(self):
         return len(self._owners)
 
-    def _reclaimable(self, entry, kept):
-        return sum(self._owners.get(number) == (entry,) for number in entry.watches - kept)
-
     def watch_more(self, entry, directories, kept, max_dirs):
-        """Add watches for directories into kept without dropping entry's existing ones yet.
+        """Add watches for directories into kept.
         True if every directory was watched within max_dirs and self.limit."""
         if not self.limit:
             return False
-        self._active_kept[entry] = kept
-        reclaimable = self._reclaimable(entry, kept)
-        total_reclaimable = None
         complete = True
         for path in directories:
             if len(kept) >= max_dirs:
@@ -1288,30 +1232,10 @@ class Watches:
                 continue
             if number in kept and entry in self._owners.get(number, ()):
                 continue
-            if number not in self._owners:
-                if len(self._owners) - reclaimable >= self.limit:
-                    self._libc.inotify_rm_watch(self._fd, number)
-                    complete = False
-                    break
-            elif number in entry.watches and number not in kept:
-                if self._owners.get(number) == (entry,):
-                    if len(self._owners) - reclaimable >= self.limit:
-                        complete = False
-                        break
-                    reclaimable -= 1
-                    if total_reclaimable is not None:
-                        total_reclaimable -= 1
-            elif len(self._owners[number]) == 1 and entry not in self._owners[number]:
-                other = self._owners[number][0]
-                if other in self._active_kept and number not in self._active_kept[other]:
-                    if total_reclaimable is None:
-                        total_reclaimable = sum(
-                            self._reclaimable(owner, active_kept)
-                            for owner, active_kept in self._active_kept.items())
-                    if len(self._owners) - total_reclaimable >= self.limit:
-                        complete = False
-                        break
-                    total_reclaimable -= 1
+            if number not in self._owners and len(self._owners) >= self.limit:
+                self._libc.inotify_rm_watch(self._fd, number)
+                complete = False
+                break
             kept.add(number)
             entry.watches.add(number)
             owners = self._owners.get(number, ())
@@ -1321,7 +1245,6 @@ class Watches:
 
     def keep(self, entry, kept):
         """Release every watch of entry that isn't in kept. True if all of kept stayed live."""
-        self._active_kept.pop(entry, None)
         valid = entry.watches & kept
         for number in entry.watches - kept:
             owners = [owner for owner in self._owners.pop(number, ()) if owner is not entry]
@@ -1334,13 +1257,11 @@ class Watches:
 
     def watch(self, entry, directories):
         """Watch these and no others. True if that worked for all of them."""
+        self.keep(entry, set())
         if not directories:
-            self.keep(entry, set())
             return True
         kept = set()
-        complete = self.watch_more(entry, directories, kept, self.limit)
-        self.keep(entry, kept)
-        return complete
+        return self.watch_more(entry, directories, kept, self.limit)
 
     def _wait(self):
         GLib.unix_fd_add_full(GLib.PRIORITY_LOW, self._fd, GLib.IOCondition.IN, self._read)
@@ -1493,14 +1414,12 @@ class Disk:
 
 
 class Scanner:
-    """Measures folders and passes the results to
-    on_result(entry, directories, complete, watch_state, stale=False), having set entry.total.
-
-    directories is the number of directories found, and complete says whether watching
-    covered all of them."""
+    """Measures folders and passes results to
+    on_result(entry, size, partial, milliseconds, complete, directories, watch_state, stale=False)
+    and failures to on_fail(entry)."""
 
     def __init__(self, mounts, visible, request, on_result, on_watch=None, on_outdated=None,
-                 on_abort=None, on_reap=None):
+                 on_abort=None, on_reap=None, on_fail=None):
         self.max_directories = 0
         self._mounts = mounts
         self._visible = visible   # whether any window may show the size of an entry
@@ -1512,6 +1431,7 @@ class Scanner:
         self._on_outdated = on_outdated
         self._on_abort = on_abort
         self._on_reap = on_reap
+        self._on_fail = on_fail
         self._outdated = False
         self._disks = {}
         self._starting = False
@@ -1669,19 +1589,11 @@ class Scanner:
                 entries = entries[:len(entries) // 2]
             if self._can_start(disk, entries) is None:
                 return
-            entries, include, duplicates = self._fit_together(entries)
-            skip = set()
-            for entry in entries:
-                skip.update(self._mounts.others_inside(entry.real))
-                skip.update(self._mounts.self_mounts_inside(entry.real))
+            entries, include, skip = self._fit_together(entries)
             while (len(entries) > 1 and sum(len(os.fsencode(p)) for p in (
-                    *skip, *include, *duplicates, *(entry.real for entry in entries))) > MAX_BATCH_BYTES):
+                    *skip, *include, *(entry.real for entry in entries))) > MAX_BATCH_BYTES):
                 entries = entries[:len(entries) // 2]
-                entries, include, duplicates = self._fit_together(entries)
-                skip = set()
-                for entry in entries:
-                    skip.update(self._mounts.others_inside(entry.real))
-                    skip.update(self._mounts.self_mounts_inside(entry.real))
+                entries, include, skip = self._fit_together(entries)
             spinning = self._can_start(disk, entries)
             if spinning is None:
                 return
@@ -1712,9 +1624,9 @@ class Scanner:
 
             command = [*self._command, __version__,
                        str(self.max_directories), "1" if spinning else str(WORKERS),
-                       str(len(skip)), str(len(include)), str(len(duplicates)), str(len(watching)),
+                       str(len(skip)), str(len(include)), str(len(watching)),
                        "1" if stable else "0",
-                       *skip, *include, *duplicates, *map(str, watching),
+                       *skip, *include, *map(str, watching),
                        *(entry.real for entry in entries)]
             try:
                 job = Job(command, entries, self._on_watch, on_result, on_end,
@@ -1735,22 +1647,21 @@ class Scanner:
                 return
 
     def _fit_together(self, entries):
-        """(those of entries that one helper can measure, disks to include, duplicate disks).
+        """(those of entries that one helper can measure, disks to include, paths to skip).
 
-        It enters those disks for all of its folders. But if one is mounted twice inside a
-        folder, only the first counts there, while a folder around just the second needs that
-        one. They can't be measured together, so the outer one waits: it can take far longer."""
-        chosen, include, exclude, duplicates = [], set(), set(), set()
+        If one folder must skip a mount that another folder enters, they cannot share a
+        helper; the outer one waits."""
+        chosen, include, skip, entered = [], set(), set(), set()
         for entry in sorted(entries, key=lambda entry: len(entry.real), reverse=True):
             disks = set(self._mounts.disks_inside(entry.real))
-            dups = set(self._mounts.duplicate_disks_inside(entry.real))
-            others = {point for point, *_ in self._mounts.around(entry.real)[1]} - disks
-            if not (disks & exclude or others & include):
+            to_skip = set(self._mounts.skipped_inside(entry.real))
+            entry_entered = {point for point, *_ in self._mounts.around(entry.real)[1]} - to_skip
+            if not (entry_entered & skip or to_skip & entered):
                 chosen.append(entry)
                 include |= disks
-                exclude |= others
-                duplicates |= dups
-        return chosen, include, duplicates
+                skip |= to_skip
+                entered |= entry_entered
+        return chosen, include, skip
 
     def _ended(self, job):
         if job.exit_status == VERSION_MISMATCH:
@@ -1774,33 +1685,27 @@ class Scanner:
                 continue
             entry.next_scan = 0
             if self._wanted(entry):   # opened again meanwhile
-                self.add(entry)
+                if self._request:
+                    self._request(entry)
+                    if not (self._outdated or entry.busy or entry.timer or entry.left_alone):
+                        self._interrupt(entry)
+                else:
+                    self.add(entry)
             else:
                 self._interrupt(entry)
 
     def _fail(self, entry):
         """That says nothing about the folder, so keep its size, but not as up to date."""
-        entry.all_watched = False
-        took = max(0, time.monotonic_ns() - entry.measured_at) // 10 ** 6
-        self._finish(entry, *entry.total or (None, False), took)
+        entry.busy = False
+        if self._on_fail:
+            self._on_fail(entry)
 
     def _finish(self, entry, size, partial=False, milliseconds=0, complete=False,
                 directories=0, watch_state=None, stale=False):
         entry.busy = False
-        if stale:
-            entry.next_scan = 0
-            self._on_result(entry, 0, False, watch_state, True)
-            return
-        took = milliseconds / 1000
-        entry.next_scan = time.monotonic() + max(
-            MIN_INTERVAL, min(took * COST_FACTOR, MAX_INTERVAL), took * LEAST_FACTOR,
-            min(took * SPINNING_FACTOR, SPINNING_MAX_INTERVAL)
-            if self._mounts.disk_to_spare(entry.real)[1] else 0)
-        if size is None:
-            entry.total = None
-        else:
-            entry.total = (size, partial or entry.partial_mount)
-        self._on_result(entry, directories, complete, watch_state)
+        if self._on_result:
+            self._on_result(entry, size, partial, milliseconds, complete, directories,
+                            watch_state, stale)
 
 
 class ColumnVisibility:
@@ -1890,7 +1795,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                                 self._show_result, on_watch=self._watch_level,
                                 on_outdated=self._show_outdated,
                                 on_abort=self._unwatch,
-                                on_reap=lambda: self._reap_watches(skip_busy=True))
+                                on_reap=lambda: self._reap_watches(skip_busy=True),
+                                on_fail=self._scan_failed)
         self._watches = Watches(self._changed)
         self._scanner.max_directories = self._watches.limit // FOLDER_SHARE
         self._visibility = ColumnVisibility(self._mounts, self._refresh_all)
@@ -1926,15 +1832,37 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     # Internal
 
+    def _set_files_text(self, entry, text, skip=None):
+        for file in entry.files():
+            if file is not skip and file.get_string_attribute(ATTRIBUTE) != text:
+                file.add_string_attribute(ATTRIBUTE, text)
+                self._last_result = time.monotonic()
+
+    def _reset(self, entry, clear_identity=False, clear_total=True, clear_display=False):
+        entry.generation += 1
+        entry.next_scan = 0
+        if clear_identity:
+            entry.identity = None
+        if clear_total:
+            entry.total = entry.text = None
+            if clear_display:
+                self._set_files_text(entry, PENDING)
+        self._unwatch(entry)
+
+    def _leave_alone(self, entry, drop_file=None, invalidate=False, clear_total=True):
+        if not entry.left_alone or clear_total:
+            self._reset(entry, clear_identity=clear_total, clear_total=clear_total)
+        entry.left_alone = True
+        if drop_file is not None:
+            entry.drop_file(drop_file)
+        if invalidate:
+            for file in entry.files():
+                file.invalidate_extension_info()   # Nautilus will ask again
+
     def _abandon(self, path, file):
         entry = self._entries.get(path)
         if entry is not None:
-            entry.generation += 1
-            entry.identity = None
-            entry.total = entry.text = None
-            entry.left_alone = True
-            entry.drop_file(file)
-            self._unwatch(entry)
+            self._leave_alone(entry, drop_file=file)
 
     def _text_for(self, file):
         path = file.get_location().get_path()
@@ -1948,9 +1876,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 self._prune()
             entry = self._entries.setdefault(path, Entry(path, self._saved.get(path)))
             if not entry.left_alone:
-                entry.generation += 1
-                self._unwatch(entry)
-            entry.real, entry.mounts, entry.left_alone = real, self._mounts.around(real), True
+                self._leave_alone(entry, clear_total=True)
+            entry.real, entry.mounts = real, self._mounts.around(real)
             entry.add_file(file)
         if not self._mounts.is_local(real):
             return self._text_of_nautilus(file)
@@ -1974,13 +1901,11 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             self._prune()
             entry = self._entries[path] = Entry(path, self._saved.get(path))
         if (entry.real, entry.identity) != (real, identity):
-            if entry.identity:   # another folder has taken its place
+            had_identity = bool(entry.identity)
+            if had_identity:   # another folder has taken its place
                 self._look_for_renamed()
-                entry.total = entry.text = None
-            entry.generation += 1
-            self._unwatch(entry)
+            self._reset(entry, clear_total=had_identity)
             entry.real, entry.identity = real, identity
-            entry.next_scan = 0
         entry.left_alone = False
         if not entry.rest_checked:
             entry.rest_checked = True
@@ -1992,10 +1917,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             entry.total = (entry.total[0], True)
             entry.text = format_total(*entry.total)
             entry.next_scan = 0
-            for other in entry.files():
-                if other is not file and other.get_string_attribute(ATTRIBUTE) != entry.text:
-                    other.add_string_attribute(ATTRIBUTE, entry.text)
-                    self._last_result = time.monotonic()
+            self._set_files_text(entry, entry.text, skip=file)
         entry.add_file(file)
         self._request(entry, changed=True)
         return entry.text or PENDING
@@ -2051,20 +1973,15 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             return
         real = self._mounts.locate(entry.path)
         if real != entry.real:   # a link leads elsewhere now
-            entry.generation += 1
-            entry.total = entry.text = None
-            self._unwatch(entry)
-            entry.real, entry.identity = real, None
-            entry.next_scan = 0
+            self._reset(entry, clear_identity=True, clear_display=True)
+            entry.real = real
         now = time.monotonic()
         if entry.next_scan <= now:
             if not self._mounts.is_measured(real):   # or something else was mounted there
-                self._unwatch(entry)
                 if not entry.left_alone:
-                    entry.generation += 1
-                    entry.left_alone = True
-                    for file in entry.files():
-                        file.invalidate_extension_info()   # Nautilus will ask again
+                    self._leave_alone(entry, invalidate=True)
+                else:
+                    self._unwatch(entry)
                 return
             if entry.identity is None:
                 try:
@@ -2074,10 +1991,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 else:
                     if S_IFMT(info.st_mode) != S_IFDIR:
                         if not entry.left_alone:
-                            entry.generation += 1
-                            entry.left_alone = True
-                            for file in entry.files():
-                                file.invalidate_extension_info()
+                            self._leave_alone(entry, invalidate=True)
                         return
                     entry.identity = (info.st_dev, info.st_ino)
             entry.changed = entry.left_alone = False
@@ -2105,20 +2019,23 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         for index, raw_paths in request:
             entry = job.entries.get(index)
             if (entry is None or index not in job.watching or entry.left_alone
+                    or entry.generation != job.generations[index]
                     or not self._showing(entry)
                     or entry.mounts != self._mounts.around(entry.real)):
                 if entry is not None and index in job.watching:
                     job.watch_ok[index] = False
                 replies.append(0)
                 continue
+            first_level = index in job.first_level
+            job.first_level.discard(index)
+            if first_level:
+                self._watches.keep(entry, set())
             paths = [os.fsdecode(raw) for raw in raw_paths]
             # Saving sizes changes the folder they are in. If that led to another measurement,
             # and that to saving, it would never end. So a click is needed there.
             others = [path for path in paths if path not in self._saved.folder]
             if len(others) != len(paths):
                 job.watch_ok[index] = False
-            first_level = index in job.first_level
-            job.first_level.discard(index)
             ok = self._watches.watch_more(
                 entry, others, job.watches[index], self._scanner.max_directories)
             if first_level and not self._is_there(entry):
@@ -2127,29 +2044,20 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 self._watches.keep(entry, set())
                 job.watches[index].clear()
                 real = self._mounts.locate(entry.path)
-                entry.generation += 1
                 if not self._mounts.is_measured(real):
-                    entry.identity = None
-                    entry.total = entry.text = None
-                    entry.left_alone = True
-                    for file in entry.files():
-                        file.invalidate_extension_info()
+                    self._leave_alone(entry, invalidate=True)
                 else:
                     try:
                         info = os.lstat(real)
                     except OSError:
                         info = None
                     if info is not None and S_IFMT(info.st_mode) != S_IFDIR:
-                        entry.identity = None
-                        entry.total = entry.text = None
-                        entry.left_alone = True
-                        for file in entry.files():
-                            file.invalidate_extension_info()
+                        self._leave_alone(entry, invalidate=True)
                     else:
+                        self._reset(entry, clear_identity=(real != entry.real),
+                                    clear_display=True)
                         if real == entry.real:
                             entry.identity = (info.st_dev, info.st_ino) if info else None
-                        entry.total = entry.text = None
-                        entry.next_scan = 0
                         entry.changed = True
             job.watch_ok[index] &= ok
             replies.append(1 if job.watch_ok[index] else 0)
@@ -2159,12 +2067,27 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         """After an update until Nautilus restarts: keep old sizes, show ? for new ones."""
         if entry.total is None and not entry.left_alone:
             entry.text = UNKNOWN
-            for file in entry.files():
-                if file.get_string_attribute(ATTRIBUTE) != UNKNOWN:
-                    file.add_string_attribute(ATTRIBUTE, UNKNOWN)
-                    self._last_result = time.monotonic()
+            self._set_files_text(entry, UNKNOWN)
 
-    def _show_result(self, entry, directories, complete, watch_state=None, stale=False):
+    def _scan_failed(self, entry):
+        """Keep the last known size without saving it or locking an HDD into a long rest."""
+        self._unwatch(entry)
+        entry.changed = False
+        if entry.left_alone:
+            return
+        entry.next_scan = time.monotonic() + MIN_INTERVAL
+        entry.text = format_total(*entry.total) if entry.total else UNKNOWN
+        self._follow_renamed(entry)
+        if not entry.total:
+            self._look_for_renamed()
+        if not entry.files():
+            self._maybe_renamed(entry)
+            self._scanner.drop_unused()
+            return
+        self._set_files_text(entry, entry.text)
+
+    def _show_result(self, entry, size, partial=False, milliseconds=0, complete=False,
+                     directories=0, watch_state=None, stale=False):
         if entry.left_alone:   # something was mounted there meanwhile
             entry.changed = False
             return
@@ -2176,10 +2099,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                     and self._mounts.has_unmeasured_inside(entry.real)):
                 entry.total = (entry.total[0], True)
                 entry.text = format_total(*entry.total)
-                for file in entry.files():
-                    if file.get_string_attribute(ATTRIBUTE) != entry.text:
-                        file.add_string_attribute(ATTRIBUTE, entry.text)
-                        self._last_result = time.monotonic()
+                self._set_files_text(entry, entry.text)
             self._follow_renamed(entry)
             if not entry.files():
                 self._maybe_renamed(entry)
@@ -2188,6 +2108,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             entry.changed = False
             self._request(entry, changed=True)
             return
+        took = milliseconds / 1000
+        entry.next_scan = time.monotonic() + max(
+            MIN_INTERVAL, min(took * COST_FACTOR, MAX_INTERVAL), took * LEAST_FACTOR,
+            min(took * SPINNING_FACTOR, SPINNING_MAX_INTERVAL)
+            if self._mounts.disk_to_spare(entry.real)[1] else 0)
+        entry.total = None if size is None else (size, partial or entry.partial_mount)
         rest = self._rest_to_save(entry)
         self._saved.set(entry.path, entry.total, rest,
                         bool(rest) and entry.next_scan - time.monotonic() > SAVE_INTERVAL)
@@ -2204,16 +2130,12 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         self._follow_renamed(entry)
         if not entry.total:   # perhaps because of that
             self._look_for_renamed()
-        files = entry.files()
-        if not files:
+        if not entry.files():
             self._maybe_renamed(entry)
             self._unwatch(entry)
             self._scanner.drop_unused()
             return
-        for file in files:
-            if file.get_string_attribute(ATTRIBUTE) != entry.text:
-                file.add_string_attribute(ATTRIBUTE, entry.text)
-                self._last_result = time.monotonic()
+        self._set_files_text(entry, entry.text)
         if not self._showing(entry):
             self._unwatch(entry)
         if entry.changed:
@@ -2256,20 +2178,25 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     def _mounts_changed(self):
         for entry in list(self._entries.values()):
-            mounts = self._mounts.around(entry.real)
-            if entry.mounts not in (None, mounts):
+            old_real = entry.real
+            real = self._mounts.locate(entry.path)
+            mounts = self._mounts.around(real)
+            if real != old_real or entry.mounts not in (None, mounts):
+                entry.real = real
                 entry.mounts = None if entry.busy else mounts   # for _show_result
-                entry.generation += 1
-                entry.next_scan = 0
-                self._unwatch(entry)
                 if not self._showing(entry):
-                    if entry.total and not entry.total[1]:
-                        entry.total = entry.text = None
+                    clear = (real != old_real) or bool(entry.total and not entry.total[1])
+                    self._reset(entry, clear_identity=(real != old_real),
+                                clear_total=clear,
+                                clear_display=clear and not entry.left_alone)
                     continue
+                self._reset(entry, clear_identity=(real != old_real),
+                            clear_total=(real != old_real))
                 if (entry.total and not entry.total[1] and not entry.left_alone
                         and self._mounts.has_unmeasured_inside(entry.real)):
                     entry.total = (entry.total[0], True)
                     entry.text = format_total(*entry.total)
+                    self._set_files_text(entry, entry.text)
                 for file in entry.files():
                     file.invalidate_extension_info()   # Nautilus will ask again
 
@@ -2278,11 +2205,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             entry.all_watched = False   # so the new ones get watched too
         if directories_changed and not self._is_there(entry):
             self._look_for_renamed()
-            entry.generation += 1
-            entry.identity = None
-            entry.total = entry.text = None
-            entry.next_scan = 0
-            self._unwatch(entry)
+            self._reset(entry, clear_identity=True)
         if not entry.files():
             self._maybe_renamed(entry)
             self._unwatch(entry)

@@ -114,12 +114,12 @@ are marked `≥`, without stopping the measured parts from updating by themselve
   (Linux doesn't report new outgoing hard links to the original folder).
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
-- **Other disks.** If the same filesystem or subfolder is mounted in two places inside a
-  folder, only one is counted (the wider mount if one contains the other). Separate bind mounts of different folders from the same
-  disk, and separate partitions of the same physical disk, are each counted. A folder that
-  shows up in a second place on its own disk, by way of a bind mount, counts in both, as with
-  `du`, unless nested inside itself (in which case it is skipped, and folders between the two are marked `≥`). On Btrfs, two mounts of the same subvolume count once, while different subvolumes
-  (such as snapshots) and bind-mounted subfolders inside a subvolume are each counted when mounted separately.
+- **Other disks.** Separate partitions of the same physical disk, separate Btrfs subvolumes
+  (such as snapshots), non-overlapping bind mounts of different folders, and in-place bind
+  mounts are each counted. If the same filesystem or subfolder is mounted more than once inside
+  a folder, extra copies are skipped. Overlapping or ambiguous bind mounts, and skipped mounts
+  with uncounted mounts underneath, are skipped and mark the folder `≥` instead of risking a
+  wrong exact size.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
 

@@ -360,7 +360,7 @@ def test_disk_behind_tmpfs_does_not_throttle_root_or_hide_direct_mount(tmp_path)
 def test_duplicate_disks_and_pseudo_fs_do_not_flag_unmeasured(mounts, tmp_path):
     (tmp_path / "devices/disk3/queue/rotational").write_text("0\n")
     mounts._load()
-    assert mounts.duplicate_disks_inside("/home/me") == ["/home/me/bind", "/home/me/again"]
+    assert mounts.skipped_disks_inside("/home/me") == ["/home/me/bind", "/home/me/again"]
     assert mounts.has_unmeasured_inside("/home/me")   # because of nas and cloud
     (tmp_path / "mounts").write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
@@ -368,8 +368,11 @@ def test_duplicate_disks_and_pseudo_fs_do_not_flag_unmeasured(mounts, tmp_path):
         "3 1 0:20 / /d/proc rw - proc proc rw\n"
         "4 1 0:21 / /d/auto rw - autofs systemd-1 rw\n")
     plain = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
-    assert plain.duplicate_disks_inside("/d") == ["/d/bind"]
+    assert plain.disks_inside("/d") == ["/d/bind"]
+    assert plain.skipped_disks_inside("/d") == []
     assert not plain.has_unmeasured_inside("/d")
+    assert plain.skipped_disks_inside("/") == ["/d/bind"]
+    assert not plain.has_unmeasured_inside("/")
 
 
 def test_symlink_loop_with_parent_does_not_escape(mounts, monkeypatch):
@@ -471,7 +474,7 @@ def test_scattered_and_duplicate_mounts_block_descendants(tmp_path):
         "5 1 8:4 / /d/direct rw - ext4 /dev/sdd1 rw\n")
     mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
     assert mounts.disks_inside("/d") == ["/d/first", "/d/direct"]
-    assert mounts.duplicate_disks_inside("/d") == ["/d/second"]
+    assert mounts.skipped_disks_inside("/d") == ["/d/second"]
     assert not mounts.has_unmeasured_inside("/d")
     # Case 2: scattered exFAT HDD contains 8:4 HDD, while 8:4 is also mounted directly.
     (tmp_path / "mounts").write_text(
@@ -653,7 +656,7 @@ def test_disjoint_bind_mounts_and_regular_file_bind_mounts(tmp_path, monkeypatch
     )
     mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
     assert mounts.disks_inside(str(tmp_path)) == [str(d1), str(d2)]
-    assert mounts.duplicate_disks_inside(str(tmp_path)) == [str(sub)]
+    assert mounts.skipped_disks_inside(str(tmp_path)) == []
     assert not mounts.has_unmeasured_inside(str(tmp_path))
 
     # exfat HDD regular-file bind mount must not trigger false >=
@@ -782,7 +785,7 @@ def test_out_of_order_bind_mounts_do_not_double_count(tmp_path):
     )
     mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
     assert mounts.disks_inside(str(tmp_path)) == [str(d1)]
-    assert mounts.duplicate_disks_inside(str(tmp_path)) == [str(sub)]
+    assert mounts.skipped_disks_inside(str(tmp_path)) == [str(sub)]
 
 
 def test_nested_duplicate_bind_mount_does_not_hide_unmeasured(tmp_path):
@@ -821,7 +824,7 @@ def test_sibling_duplicate_mount_does_not_hide_unmeasured_or_unique_disk(tmp_pat
     )
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
     assert mounts.disks_inside("/d") == ["/d/first"]
-    assert mounts.duplicate_disks_inside("/d") == ["/d/second"]
+    assert mounts.skipped_disks_inside("/d") == ["/d/second"]
     assert mounts.has_unmeasured_inside("/d") is True
 
     # Layout 2: nfs4 share mounted only under sibling duplicate /d/second.
@@ -869,10 +872,10 @@ def test_self_nested_same_device_mounts_and_inplace_bind_mounts(tmp_path):
         "5 4 0:60 /@data /data/same rw - btrfs /dev/sdc rw\n"
     )
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
-    assert mounts.self_mounts_inside("/data") == ["/data/same"]
-    self_root = mounts.self_mounts_inside("/")
-    assert "/mnt/root" in self_root
-    assert str(inplace) not in self_root
+    assert mounts.skipped_disks_inside("/data") == ["/data/same"]
+    skipped_root = mounts.skipped_disks_inside("/")
+    assert "/mnt/root" in skipped_root
+    assert str(inplace) not in skipped_root
 
 
 def test_walk_catches_non_root_inode_mismatch(tmp_path, monkeypatch):
@@ -925,7 +928,7 @@ def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_p
         "2 1 0:30 / /mnt/pool rw - btrfs /dev/sda2 rw\n"
     )
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
-    assert mounts.self_mounts_inside("/") == []
+    assert mounts.skipped_disks_inside("/") == []
     assert "/mnt/pool" in mounts.disks_inside("/")
     assert mounts.disks_inside("/mnt") == ["/mnt/pool"]
 
@@ -935,17 +938,18 @@ def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_p
         "2 1 0:30 /@/.snapshots /.snapshots rw - btrfs /dev/sda2 rw\n"
     )
     mounts._load()
-    assert mounts.self_mounts_inside("/") == []
+    assert mounts.skipped_disks_inside("/") == []
     assert "/.snapshots" in mounts.disks_inside("/")
 
-    # Non-Btrfs broader mount: /home is /home and /home/me/disk-root is /.
+    # Non-Btrfs broader mount: /home is /home and /home/me/disk-root is / -> skipped and >=.
     mounts_file.write_text(
         "1 0 8:1 /home /home rw - ext4 /dev/sda1 rw\n"
         "2 1 8:1 / /home/me/disk-root rw - ext4 /dev/sda1 rw\n"
     )
     mounts._load()
-    assert mounts.self_mounts_inside("/home") == []
-    assert mounts.disks_inside("/home") == ["/home/me/disk-root"]
+    assert mounts.skipped_disks_inside("/home") == ["/home/me/disk-root"]
+    assert mounts.disks_inside("/home") == []
+    assert mounts.has_unmeasured_inside("/home") is True
 
     # Intermediate folder viewing self-mount marks >=.
     mounts_file.write_text(
@@ -953,9 +957,9 @@ def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_p
         "2 1 8:1 / /mnt/root rw - ext4 /dev/sda1 rw\n"
     )
     mounts._load()
-    assert mounts.self_mounts_inside("/") == ["/mnt/root"]
+    assert mounts.skipped_disks_inside("/") == ["/mnt/root"]
     assert mounts.has_unmeasured_inside("/") is False
-    assert mounts.self_mounts_inside("/mnt") == ["/mnt/root"]
+    assert mounts.skipped_disks_inside("/mnt") == ["/mnt/root"]
     assert mounts.has_unmeasured_inside("/mnt") is True
 
     # Btrfs same subvolume mounted under a subfolder marks intermediate folder >=.
@@ -964,7 +968,7 @@ def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_p
         "2 1 0:60 /@data /data/sub/same rw - btrfs /dev/sdc rw\n"
     )
     mounts._load()
-    assert mounts.self_mounts_inside("/data") == ["/data/sub/same"]
+    assert mounts.skipped_disks_inside("/data") == ["/data/sub/same"]
     assert mounts.has_unmeasured_inside("/data") is False
     assert mounts.has_unmeasured_inside("/data/sub") is True
 
@@ -1031,7 +1035,7 @@ def test_bind_mount_of_own_disk_inside_other_disk(tmp_path):
     assert mounts.disks_inside("/mnt") == ["/mnt/usb", "/mnt/usb/home"]
     assert mounts.has_unmeasured_inside("/mnt") is False
     assert mounts.disks_inside("/") == ["/mnt/usb"]
-    assert mounts.duplicate_disks_inside("/") == ["/mnt/usb/home"]
+    assert mounts.skipped_disks_inside("/") == ["/mnt/usb/home"]
     assert mounts.has_unmeasured_inside("/") is False
 
     # Ancestor of /mnt mounted inside another disk under /mnt.
@@ -1042,7 +1046,7 @@ def test_bind_mount_of_own_disk_inside_other_disk(tmp_path):
     )
     mounts._load()
     assert mounts.disks_inside("/mnt") == ["/mnt/usb"]
-    assert "/mnt/usb/root" in mounts.duplicate_disks_inside("/mnt")
+    assert "/mnt/usb/root" in mounts.skipped_disks_inside("/mnt")
     assert mounts.has_unmeasured_inside("/mnt") is True
     assert mounts.has_unmeasured_inside("/") is False
 
@@ -1054,7 +1058,7 @@ def test_bind_mount_of_own_disk_inside_other_disk(tmp_path):
     )
     mounts._load()
     assert mounts.disks_inside("/mnt") == ["/mnt/usb"]
-    assert mounts.duplicate_disks_inside("/mnt") == ["/mnt/usb/sub"]
+    assert mounts.skipped_disks_inside("/mnt") == ["/mnt/usb/sub"]
     assert mounts.has_unmeasured_inside("/mnt") is False
 
     # Btrfs ancestor subvolume mounted inside another disk under /data/sub.
@@ -1078,19 +1082,156 @@ def test_chained_inplace_bind_mount_does_not_hide_self_mount(tmp_path):
         "3 2 8:1 /d /d/a/b rw - ext4 /dev/sda1 rw\n"
     )
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
-    assert mounts.self_mounts_inside("/d") == ["/d/a/b"]
+    assert mounts.skipped_disks_inside("/d") == ["/d/a/b"]
     assert mounts.has_unmeasured_inside("/d") is False
-    assert mounts.self_mounts_inside("/d/a") == ["/d/a/b"]
+    assert mounts.skipped_disks_inside("/d/a") == ["/d/a/b"]
     assert mounts.has_unmeasured_inside("/d/a") is True
-    assert mounts.self_mounts_inside("/") == ["/d/a/b"]
+    assert mounts.skipped_disks_inside("/") == ["/d/a/b"]
     assert mounts.has_unmeasured_inside("/") is False
 
-    # Non-in-place bind mount /x = /d/a should not walk past /x as an in-place mount of /.
+    # Non-in-place bind mount /x = /d/a: /x/b = /d overlaps /x and must be skipped with >=.
     mounts_file.write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         "2 1 8:1 /d/a /x rw - ext4 /dev/sda1 rw\n"
         "3 2 8:1 /d /x/b rw - ext4 /dev/sda1 rw\n"
     )
     mounts._load()
-    assert mounts.self_mounts_inside("/") == []
-    assert mounts.self_mounts_inside("/x") == []
+    assert mounts.skipped_disks_inside("/") == ["/x"]
+    assert mounts.skipped_disks_inside("/x") == ["/x/b"]
+    assert mounts.has_unmeasured_inside("/x") is True
+
+
+def test_overlapping_and_cyclic_mounts_are_skipped_conservatively(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+
+    # (a) Btrfs subfolder bind self-mount must be skipped.
+    mounts_file.write_text(
+        "1 0 0:26 /@home /home rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:26 /@home/alice/docs /home/alice/docs/loop rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.skipped_disks_inside("/home/alice/docs") == ["/home/alice/docs/loop"]
+    assert mounts.disks_inside("/home/alice/docs") == []
+
+    # (b) Duplicate bind mounts of same subfolder on Btrfs and ext4 skip the second copy.
+    mounts_file.write_text(
+        "1 0 0:26 /@home /home rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:26 /@home/bob/data /home/alice/b1 rw - btrfs /dev/sda2 rw\n"
+        "3 1 0:26 /@home/bob/data /home/alice/b2 rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts._load()
+    assert mounts.skipped_disks_inside("/home/alice") == ["/home/alice/b2"]
+
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 /other /a/b1 rw - ext4 /dev/sda1 rw\n"
+        "3 1 8:1 /other /a/b2 rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/a") == ["/a/b1"]
+    assert mounts.skipped_disks_inside("/a") == ["/a/b2"]
+
+    # (c) Btrfs ancestor subfolder via foreign disk marks >= and skips.
+    mounts_file.write_text(
+        "1 0 0:60 /@home /home rw - btrfs /dev/sda2 rw\n"
+        "2 1 8:2 / /home/a/b/usb rw - ext4 /dev/sdb1 rw\n"
+        "3 2 0:60 /@home/a /home/a/b/usb/a rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/home/a/b") == ["/home/a/b/usb"]
+    assert mounts.skipped_disks_inside("/home/a/b") == ["/home/a/b/usb/a"]
+    assert mounts.has_unmeasured_inside("/home/a/b") is True
+
+    # (d) 2-hop mutual bind cycle skips inner mount without entering it.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 /b /a/to_b rw - ext4 /dev/sda1 rw\n"
+        "3 2 8:1 /a /a/to_b/to_a rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/a") == ["/a/to_b"]
+    assert mounts.skipped_disks_inside("/a") == ["/a/to_b/to_a"]
+
+    # (e) 5-mount cross-nested oscillation case terminates cleanly with no silent omission.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 /x /view/a rw - ext4 /dev/sdb1 rw\n"
+        "3 1 8:3 /y /view/b rw - ext4 /dev/sdc1 rw\n"
+        "4 2 8:3 / /view/a/c rw - ext4 /dev/sdc1 rw\n"
+        "5 3 8:2 / /view/b/d rw - ext4 /dev/sdb1 rw\n"
+        "6 1 8:4 / /view/e rw - ext4 /dev/sdd1 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/view") == ["/view/a", "/view/b", "/view/e"]
+    assert mounts.skipped_disks_inside("/view") == ["/view/a/c", "/view/b/d"]
+    assert mounts.has_unmeasured_inside("/view") is True
+
+
+def test_walk_never_enters_same_device_mount_in_skip(tmp_path):
+    root = tmp_path / "root"
+    dup = root / "dup"
+    dup.mkdir(parents=True)
+    (root / "a").write_bytes(b"x" * 100)
+    (dup / "b").write_bytes(b"y" * 500)
+    info = os.lstat(root)
+    old_skip = fs.Walk.skip
+    try:
+        fs.Walk.skip = frozenset([str(dup)])
+        walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
+        walk.root = True
+        walk.go(100)
+        assert walk.size == 100
+        assert walk.partial is False
+    finally:
+        fs.Walk.skip = old_skip
+
+
+def test_btrfs_overlapping_bind_mounts_are_skipped_with_partial(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+
+    # (a) ext4 /home with two overlapping Btrfs mounts (deeper mount has wider root).
+    mounts_file.write_text(
+        "1 0 8:1 / /home rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:60 /@data/sub /home/b rw - btrfs /dev/sdb rw\n"
+        "3 1 0:60 /@data /home/dir/a rw - btrfs /dev/sdb rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.disks_inside("/home") == ["/home/b"]
+    assert mounts.skipped_disks_inside("/home") == ["/home/dir/a"]
+    assert mounts.has_unmeasured_inside("/home") is True
+
+    # (b) Btrfs /home (/@home) with the same two overlapping mounts on a different device.
+    mounts_file.write_text(
+        "1 0 0:26 /@home /home rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:60 /@data/sub /home/b rw - btrfs /dev/sdb rw\n"
+        "3 1 0:60 /@data /home/dir/a rw - btrfs /dev/sdb rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/home") == ["/home/b"]
+    assert mounts.skipped_disks_inside("/home") == ["/home/dir/a"]
+    assert mounts.has_unmeasured_inside("/home") is True
+
+    # (c) Non-root Btrfs mount /mnt/sub (/@data/sub) with parent /@data mounted inside.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:60 /@data/sub /mnt/sub rw - btrfs /dev/sdb rw\n"
+        "3 2 0:60 /@data /mnt/sub/parent rw - btrfs /dev/sdb rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/mnt/sub") == []
+    assert mounts.skipped_disks_inside("/mnt/sub") == ["/mnt/sub/parent"]
+    assert mounts.has_unmeasured_inside("/mnt/sub") is True
+
+    # (d) Btrfs / with in-place /c (/@/c) and /c/b (/@) queried at /c.
+    mounts_file.write_text(
+        "1 0 0:30 /@ / rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:30 /@/c /c rw - btrfs /dev/sda2 rw\n"
+        "3 2 0:30 /@ /c/b rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/c") == []
+    assert mounts.skipped_disks_inside("/c") == ["/c/b"]
+    assert mounts.has_unmeasured_inside("/c") is True
+

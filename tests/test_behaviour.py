@@ -334,9 +334,14 @@ def test_stopping_the_helper_stops_its_workers(tmp_path):
             (tmp_path / "d" / str(i) / (f"{j}" * 60)).mkdir(parents=True)
     scanner = fs.Scanner(fs.Mounts(), lambda _entry: True, None, None)
     for delay in range(12):
-        with subprocess.Popen([*scanner._command, fs.__version__, "9999", "4", "0", "0", "0", "0",
-                               *[str(tmp_path / "d")] * 9], stdout=subprocess.PIPE) as helper:
+        with subprocess.Popen([*scanner._command, fs.__version__, "9999", "4", "0", "0", "0", "1",
+                               *[str(tmp_path / "d")] * 9],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as helper:
             time.sleep(delay / 100)
+            if delay == 0:
+                assert helper.poll() is None, helper.stderr.read().decode(errors="replace")
+            elif helper.poll() is not None:
+                assert helper.returncode == 0, helper.stderr.read().decode(errors="replace")
             helper.kill()
             start = time.monotonic()
             helper.stdout.read()   # until nobody has it open
@@ -1514,7 +1519,7 @@ def test_a_disk_mounted_twice_inside_counts_once(extension, tmp_path, monkeypatc
     def included_in(command):
         start_idx = command.index(str(extension._scanner.max_directories)) + 2
         skipped, included = map(int, command[start_idx:start_idx + 2])
-        first_inc = start_idx + 5 + skipped
+        first_inc = start_idx + 4 + skipped
         return command[first_inc:first_inc + included]
 
     of_all = [command for command in commands if paths[0] in command]
@@ -1532,10 +1537,13 @@ def test_folders_that_need_different_disks_are_measured_apart(extension, monkeyp
     entries = [fs.Entry("/d"), fs.Entry("/d/a")]
     monkeypatch.setattr(extension._mounts, "around",
                         lambda _path: (None, [("/d/a/1",), ("/d/a/2",)]))
-    monkeypatch.setattr(extension._mounts, "duplicate_disks_inside", lambda _path: [])
-    for disks in ({"/d": ["/d/a/1"], "/d/a": []}, {"/d": [], "/d/a": ["/d/a/1"]}):
+    for disks, skipped in (
+            ({"/d": ["/d/a/1"], "/d/a": []}, {"/d": ["/d/a/2"], "/d/a": ["/d/a/1", "/d/a/2"]}),
+            ({"/d": [], "/d/a": ["/d/a/1"]}, {"/d": ["/d/a/1", "/d/a/2"], "/d/a": ["/d/a/2"]})):
         monkeypatch.setattr(extension._mounts, "disks_inside", disks.get)
-        assert extension._scanner._fit_together(entries) == ([entries[1]], set(disks["/d/a"]), set())
+        monkeypatch.setattr(extension._mounts, "skipped_inside", skipped.get)
+        assert extension._scanner._fit_together(entries) == (
+            [entries[1]], set(disks["/d/a"]), set(skipped["/d/a"]))
 
 
 def test_measuring_stops_when_only_the_open_folder_is_left(extension, tmp_path, held_up):
@@ -1776,7 +1784,7 @@ def test_a_pause_is_not_counted_as_work(tmp_path):
         "os.scandir = lambda path: time.sleep(0.05) or scandir(path); "
     helper = subprocess.Popen(
         [sys.executable, "-c", slow + fs.HELPER, os.path.dirname(fs.__file__),
-         fs.__version__, "100", "1", "0", "0", "0", "0", "1", str(tmp_path / "d")],
+         fs.__version__, "100", "1", "0", "0", "0", "1", str(tmp_path / "d")],
         stdout=subprocess.PIPE)
     time.sleep(0.6)   # it takes 1 s
     helper.send_signal(signal.SIGSTOP)
@@ -1874,7 +1882,7 @@ def test_the_helper_leaves_room_for_other_programs(tmp_path):
     command = "import os, sys; sys.path.insert(0, sys.argv.pop(1)); import folder_size as fs; " \
         "fs.main(*sys.argv[1:]); print(os.nice(0), file=sys.stderr)"
     ended = subprocess.run([sys.executable, "-", os.path.dirname(fs.__file__),
-                            fs.__version__, "9", "1", "0", "0", "0", "0", "1", str(tmp_path)],
+                            fs.__version__, "9", "1", "0", "0", "0", "1", str(tmp_path)],
                            input=command.encode(), capture_output=True, check=True)
     assert int(ended.stderr.split()[-1]) == os.nice(0) + fs.NICENESS
 
@@ -1982,12 +1990,11 @@ def test_unmounted_subvolume_is_partial_but_watched(tmp_path, monkeypatch):
         if str(path) == sub or (str(path) == "sub" and kw.get("dir_fd") is not None)
         else real_lstat(path, *a, **kw)))
     monkeypatch.setattr(fs.Walk, "limit", 10)
-    monkeypatch.setattr(fs.Walk, "duplicates", frozenset())
     res = list(fs.measure([str(tmp_path / "d")], 1))
     _, (size, partial, _ms, complete, _dirs) = [item for item in res if isinstance(item, tuple)][0]
     assert (size, partial, complete) == (1000, True, True)
-    # Marked as a known duplicate mount: exact and still complete.
-    monkeypatch.setattr(fs.Walk, "duplicates", frozenset({sub}))
+    # Marked as a known duplicate mount in skip: exact and still complete.
+    monkeypatch.setattr(fs.Walk, "skip", frozenset({sub}))
     res = list(fs.measure([str(tmp_path / "d")], 1))
     _, (size, partial, _ms, complete, _dirs) = [item for item in res if isinstance(item, tuple)][0]
     assert (size, partial, complete) == (1000, False, True)
@@ -2335,7 +2342,9 @@ def test_watches_interleaved_sharing_cannot_exceed_limit(tmp_path):
     assert watches.watch(entry_b, [dirs["other1"], dirs["other2"]])
     assert len(watches) == 4
     kept_a, kept_b = set(), set()
+    watches.keep(entry_b, set())
     assert watches.watch_more(entry_b, [dirs["other1"], dirs["other2"]], kept_b, 4)
+    watches.keep(entry_a, set())
     assert watches.watch_more(entry_a, [dirs["new1"], dirs["new2"]], kept_a, 4)
     ok_b = watches.watch_more(entry_b, [dirs["old1"], dirs["old2"]], kept_b, 4)
     watches.keep(entry_a, kept_a)
@@ -2804,7 +2813,8 @@ def test_watches_allow_sharing_idle_entry_during_rescan(tmp_path):
     assert watches.watch(entry_c, [dirs["c1"], dirs["c2"]])
     assert len(watches) == 4
     kept_a, kept_e = set(), set()
-    # A rescans and temporarily borrows against old1/old2.
+    # A drops old1/old2 at first_level before watching new1/new2.
+    watches.keep(entry_a, set())
     assert watches.watch_more(entry_a, [dirs["new1"], dirs["new2"]], kept_a, 4)
     # E co-owns idle C's watches (adds 0 kernel watches) -> must succeed.
     ok_e = watches.watch_more(entry_e, [dirs["c1"], dirs["c2"]], kept_e, 4)
@@ -2867,76 +2877,55 @@ def test_watch_level_regular_file_clears_identity_so_request_does_not_rescan(ext
     assert file.shown != fs.UNKNOWN
 
 
-def test_watches_sharing_active_entries_stays_fast_and_accurate(tmp_path):
-    # Exact decrement tracking across own-rekeep and co-own at limit.
-    watches2 = fs.Watches(lambda *_a: None)
-    watches2.limit = 5
-    dirs = []
-    for i in range(10):
-        d = tmp_path / f"d{i}"
+def test_watches_concurrent_rescan_keeps_unrelated_folder_watches_at_limit(tmp_path):
+    watches = fs.Watches(lambda *_a: None)
+    watches.limit = 4
+    dirs = {}
+    for name in ("a1", "a2", "b1", "b2", "a3", "a4"):
+        d = tmp_path / name
         d.mkdir()
-        dirs.append(str(d))
+        dirs[name] = str(d)
+    ea = fs.Entry(str(tmp_path / "a"))
+    eb = fs.Entry(str(tmp_path / "b"))
+    assert watches.watch(ea, [dirs["a1"], dirs["a2"]])
+    assert watches.watch(eb, [dirs["b1"], dirs["b2"]])
+    assert len(watches) == 4
+    ka, kb = set(), set()
+    # Both drop their old exclusive watches at first_level before re-watching.
+    watches.keep(ea, set())
+    assert watches.watch_more(ea, [dirs["a3"], dirs["a4"]], ka, 4)
+    watches.keep(eb, set())
+    assert watches.watch_more(eb, [dirs["b1"], dirs["b2"]], kb, 4)
+    watches.keep(ea, ka)
+    watches.keep(eb, kb)
+    assert len(eb.watches) == 2
+    assert len(watches) == 4
+
+
+def test_watches_respect_limit_strictly_without_reclaim_borrowing(tmp_path):
+    watches = fs.Watches(lambda *_a: None)
+    watches.limit = 4
+    dirs = [str(tmp_path / f"d{i}") for i in range(6)]
+    for d in dirs:
+        os.mkdir(d)
     ea = fs.Entry(str(tmp_path / "ea"))
     eb = fs.Entry(str(tmp_path / "eb"))
-    assert watches2.watch(ea, dirs[:4])        # 4 owned by ea
-    ka, kb = set(), set()
-    assert watches2.watch_more(ea, dirs[4:8], ka, 5)   # 8 total, 4 reclaimable by ea
-    # eb tries to co-own ea's reclaimable watches: 1st allowed (8-4=4<5), 2nd refused (8-3=5>=5).
-    assert watches2.watch_more(eb, dirs[:2], kb, 5) is False
-    watches2.keep(ea, ka)
-    watches2.keep(eb, kb)
-    assert len(watches2) == 5
-
-    # Own-rekeep decrement after total_reclaimable is already initialized by co-own.
-    watches3 = fs.Watches(lambda *_a: None)
-    watches3.limit = 5
-    ea3 = fs.Entry(str(tmp_path / "ea3"))
-    eb3 = fs.Entry(str(tmp_path / "eb3"))
-    assert watches3.watch(ea3, dirs[:3])       # 3 owned by ea3
-    assert watches3.watch(eb3, dirs[3:5])      # 2 owned by eb3 (5 total)
-    ka3, kb3 = set(), set()
-    assert watches3.watch_more(ea3, dirs[5:6], ka3, 5)   # 6 total, 3 reclaimable by ea3
-    # dirs[0] (ea3) initializes total_reclaimable=5 -> 4; dirs[3] (own) decrements
-    # reclaimable 2->1 and total_reclaimable 4->3; dirs[1] (ea3) 6-3=3<5 -> 2;
-    # dirs[2] (ea3) 6-2=4<5 -> 1; dirs[4] (own) 6-1=5>=5 -> refused.
-    assert watches3.watch_more(
-        eb3, [dirs[0], dirs[3], dirs[1], dirs[2], dirs[4]], kb3, 5) is False
-    watches3.keep(ea3, ka3)
-    watches3.keep(eb3, kb3)
-    assert len(watches3) == 5
-
-    # Speed check with 200 shared watches (should stay linear, not quadratic).
-    watches = fs.Watches(lambda *_a: None)
-    watches.limit = 400
-    shared = []
-    extra = []
-    for i in range(200):
-        s = tmp_path / f"s{i}"
-        e = tmp_path / f"e{i}"
-        s.mkdir()
-        e.mkdir()
-        shared.append(str(s))
-        extra.append(str(e))
-    ea2 = fs.Entry(str(tmp_path / "ea2"))
-    eb2 = fs.Entry(str(tmp_path / "eb2"))
-    assert watches.watch(ea2, shared)
-    ka2, kb2 = set(), set()
-    assert watches.watch_more(ea2, extra, ka2, 400)
-    start = time.monotonic()
-    watches.watch_more(eb2, shared, kb2, 400)
-    elapsed = time.monotonic() - start
-    watches.keep(ea2, ka2)
-    watches.keep(eb2, kb2)
-    assert elapsed < 1.0
-    assert len(watches) <= 400
+    assert watches.watch(ea, dirs[:3])
+    kb = set()
+    assert watches.watch_more(eb, dirs[3:6], kb, 4) is False
+    assert len(watches) == 4
+    assert len(kb) == 1
+    # Co-owning existing watches adds zero kernel watches.
+    assert watches.watch_more(eb, dirs[:2], kb, 4) is True
+    assert len(watches) == 4
 
 
-def test_scanner_passes_self_mounts_into_helper_skip(extension, tmp_path, monkeypatch):
+def test_scanner_passes_skipped_disks_into_helper_skip(extension, tmp_path, monkeypatch):
     folder = tmp_path / "d"
     same = folder / "same"
     make(folder / "a", 100)
     make(same / "b", 500)
-    monkeypatch.setattr(extension._mounts, "self_mounts_inside",
+    monkeypatch.setattr(extension._mounts, "skipped_disks_inside",
                         lambda p: [str(same)] if p == str(folder) else [])
     commands = []
     orig_init = fs.Job.__init__
@@ -2952,7 +2941,7 @@ def test_scanner_passes_self_mounts_into_helper_skip(extension, tmp_path, monkey
     cmd = commands[0]
     start_idx = cmd.index(str(extension._scanner.max_directories)) + 2
     skipped = int(cmd[start_idx])
-    skip_slice = cmd[start_idx + 5:start_idx + 5 + skipped]
+    skip_slice = cmd[start_idx + 4:start_idx + 4 + skipped]
     assert str(same) in skip_slice
 
 
@@ -3019,3 +3008,201 @@ def test_watch_level_unmeasured_mount_clears_stale_total_and_text(extension, tmp
     assert entry.left_alone is True
     assert entry.total is None
     assert entry.text is None
+
+
+def test_watch_level_drops_old_watches_on_first_level_and_ignores_stale_generation(
+        extension, tmp_path):
+    folder = tmp_path / "d"
+    sub = folder / "sub"
+    make(sub / "a", 1000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    assert extension._watches.watch(entry, [str(folder), str(sub)])
+    old_watches = set(entry.watches)
+    assert len(old_watches) == 2
+
+    # Stale generation must be rejected without touching entry.watches.
+    entry.busy = True
+    entry.mounts = extension._mounts.around(entry.real)
+    stale_job = type("FakeJob", (), {
+        "entries": {0: entry},
+        "watching": {0},
+        "watches": {0: set()},
+        "watch_ok": {0: True},
+        "first_level": {0},
+        "generations": {0: entry.generation - 1},
+        "stopped": False,
+    })()
+    reply = extension._watch_level(stale_job, [(0, [os.fsencode(entry.real)])])
+    assert reply == b"\x00"
+    assert stale_job.watch_ok[0] is False
+    assert entry.watches == old_watches
+    assert not stale_job.watches[0]
+
+    # Current generation drops old watches at first_level before installing level-0 watches.
+    live_job = type("FakeJob", (), {
+        "entries": {0: entry},
+        "watching": {0},
+        "watches": {0: set()},
+        "watch_ok": {0: True},
+        "first_level": {0},
+        "generations": {0: entry.generation},
+        "stopped": False,
+    })()
+    reply = extension._watch_level(live_job, [(0, [os.fsencode(entry.real)])])
+    assert reply == b"\x01"
+    assert len(entry.watches) == 1
+    assert entry.watches == live_job.watches[0]
+
+
+def test_helper_crash_on_hdd_does_not_persist_stale_size_or_long_rest(
+        extension, tmp_path, monkeypatch):
+    folder = tmp_path / "hdd"
+    make(folder / "a", 1000)
+    monkeypatch.setattr(fs, "MIN_INTERVAL", 2)
+    monkeypatch.setattr(extension._mounts, "disk_to_spare", lambda _p: ("sda", True))
+    monkeypatch.setattr(extension._mounts, "plugged_in", lambda _p: "boot 1")
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    saved_before = extension._saved.rest(file.path)
+    # Simulate a long (e.g. paused) HDD rescan that crashes before finishing.
+    saved_calls = []
+    monkeypatch.setattr(extension._saved, "set", lambda *a, **k: saved_calls.append((a, k)))
+    entry.measured_at = time.monotonic_ns() - 10 * 10 ** 9   # 10s elapsed -> 500s HDD rest if misused
+    entry.busy = True
+    entry.changed = True
+    extension._scanner._fail(entry)
+    assert entry.next_scan - time.monotonic() <= fs.MIN_INTERVAL + 1
+    assert not saved_calls
+    assert extension._saved.rest(file.path) == saved_before
+    assert not entry.watches
+    assert entry.changed is False
+    assert entry.total == (1000, False)
+    assert file.shown == "1.0 kB"
+
+    # Without a prior size, crash displays UNKNOWN and still does not save.
+    entry.total = entry.text = None
+    entry.busy = True
+    extension._scanner._fail(entry)
+    assert file.shown == fs.UNKNOWN
+    assert not saved_calls
+
+
+def test_mounts_changed_while_hidden_clears_file_attribute(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    monkeypatch.setattr(FakeVisibility, "showing", False)
+    orig_around = extension._mounts.around
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda p: (orig_around(p)[0], [("m", "nfs4", (b"0:9", b"/"), "0:9", "s:/")])
+                        if p == entry.real else orig_around(p))
+    extension._mounts_changed()
+    assert entry.total is None
+    assert entry.text is None
+    assert file.shown == fs.PENDING
+
+    # Partial prior size is kept while hidden (never misleads as exact).
+    entry.total = (1000, True)
+    entry.text = fs.format_total(1000, True)
+    entry.mounts = orig_around(entry.real)
+    file.add_string_attribute(fs.ATTRIBUTE, entry.text)
+    extension._mounts_changed()
+    assert entry.total == (1000, True)
+    assert file.shown == "≥ 1.0 kB"
+
+    # left_alone entry repointed while hidden must keep Nautilus's own text, not PENDING.
+    entry.total = entry.text = None
+    entry.left_alone = True
+    file.add_string_attribute(fs.ATTRIBUTE, fs.NOT_MEASURED)
+    orig_locate = extension._mounts.locate
+    monkeypatch.setattr(extension._mounts, "locate",
+                        lambda p: str(tmp_path / "other_nfs") if p == entry.path else orig_locate(p))
+    extension._mounts_changed()
+    assert file.shown == fs.NOT_MEASURED
+
+
+def test_mounts_changed_rechecks_ancestor_symlink(extension, tmp_path, monkeypatch):
+    target_a = tmp_path / "a/sub"
+    target_b = tmp_path / "b/sub"
+    make(target_a / "f", 1000)
+    make(target_b / "f", 2000)
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "a")
+    file = show(extension, link / "sub")
+    file.extension = extension
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    assert entry.real == str(target_a)
+    # Simulate a mount appearing over the ancestor symlink so locate() resolves elsewhere.
+    monkeypatch.setattr(extension._mounts, "locate",
+                        lambda p: str(target_b) if p == entry.path else p)
+    extension._mounts_changed()
+    assert entry.real == str(target_b)
+    assert entry.identity is None
+    assert entry.total is None
+    assert run_until(lambda: idle(extension) and file.shown == "2.0 kB")
+
+
+def test_stopped_job_requeues_through_request_not_add(extension, tmp_path, monkeypatch, scans):
+    folder = tmp_path / "d"
+    other = tmp_path / "other"
+    make(folder / "a", 1000)
+    make(other / "b", 2000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    entry.busy = True
+    scans.clear()
+    # Pretend the folder is visible to _visible() but not _showing() (e.g. lone open folder).
+    monkeypatch.setattr(extension, "_showing", lambda _e: False)
+    job = type("FakeJob", (), {
+        "entries": {0: entry},
+        "generations": {0: entry.generation},
+        "stopped": True,
+        "exit_status": -9,
+    })()
+    extension._scanner._ended(job)
+    assert not entry.busy
+    assert not scans
+    assert entry.path in extension._scanner._interrupted
+
+    # When _outdated is True, stopped job must NOT enqueue into _interrupted.
+    extension._scanner._interrupted.clear()
+    monkeypatch.setattr(extension, "_showing", lambda _e: True)
+    entry.busy = True
+    extension._scanner._outdated = True
+    extension._scanner._ended(job)
+    assert entry.path not in extension._scanner._interrupted
+    assert file.shown == "1.0 kB"
+
+    # Repointed symlink resets entry.real via _request instead of scanning stale target.
+    extension._scanner._outdated = False
+    entry.busy = True
+    entry.total = (1000, False)
+    monkeypatch.setattr(extension._mounts, "locate",
+                        lambda p: str(other) if p == entry.path else p)
+    extension._scanner._ended(job)
+    assert entry.real == str(other)
+    assert run_until(lambda: idle(extension) and file.shown == "2.0 kB")
+
+
+def test_changed_missing_folder_does_not_overwrite_display_before_nautilus_updates_uri(
+        extension, tmp_path):
+    folder = tmp_path / "d"
+    dest = tmp_path / "moved"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    folder.rename(dest)
+    # MOVE_SELF arrives before Nautilus updates file.path (file still in entry.files()).
+    extension._changed(entry, True)
+    assert entry.total is None
+    assert file.shown == "1.0 kB"
+
+
