@@ -13,11 +13,12 @@ What changed for people who use this. The newest version is first. To update, ru
   top-level Btrfs mount, or a broader mount of the same disk — is now skipped and marks the folder `≥` rather than
   counting it twice or risking a wrong size. Hard-drive folders that were resting under an older version are
   measured once more after updating.
-- Separate datasets of a ZFS pool now share one turn at a time instead of being measured side by side.
-- When mounts change inside a folder that is being measured, the old scan stops right away. On a hard drive, if no
-  local disk was added or removed and a `≥` size is already shown (for example, as containers start and stop), the
-  folder keeps resting instead of waking the drive again; if a local disk inside is mounted or unmounted, it
-  measures again.
+- On systems with a hard drive, separate datasets of the same ZFS pool now take turns one at a time instead of being
+  measured side by side.
+- When mounts change inside a folder that is being measured, the old measurement stops right away. On a hard drive,
+  if no local disk inside changed and a `≥` size is already shown or now applies (for example, as containers start
+  and stop), the folder keeps resting instead of waking the drive again; if a local disk inside is mounted,
+  unmounted, or changed, it measures again.
 
 ### Fixed
 - Pressing F5 during a folder's rest period now measures the folder once the rest ends instead of being ignored.
@@ -27,15 +28,17 @@ What changed for people who use this. The newest version is first. To update, ru
   a folder with other mounts inside it now follows what is actually mounted there, so hidden mounts can't leave
   files out and moved shares are recognised as such.
 - A link pointing inside a network share with `..` steps in it no longer drifts back onto an unrelated local folder,
-  and non-system mounts inside system folders such as a chroot's `/dev` now mark the folder `≥` instead of being
-  left out quietly.
-- When a mount changes in a folder reached through a link, the extension notices the new target once the folder is
-  shown without reading links on disk while the column is hidden, and folders that were left alone refresh properly
-  after their mount changes.
-- A failed scan no longer saves an old size or long rest to disk, and stopping or throwing away a scan after a
-  mount change no longer skips later mount changes or ignores hard-drive rest.
-- Outdated versions no longer keep checking in the background for folders that aren't open, and a renamed folder in
-  Nautilus 50 no longer flashes `?` while waiting for Nautilus to update its path.
+  and non-system mounts inside system folders such as a chroot's `/dev` or `/proc` now mark the folder `≥` instead
+  of being left out quietly.
+- When a mount changes in a folder reached through a link, the extension notices the new target while measuring or
+  once the folder is shown, without reading links on disk while it is idle and out of view; folders that weren't
+  measured (such as network drives or exFAT hard drives) refresh properly after their mount changes.
+- A failed measurement no longer saves an old size or long rest to disk, resetting a folder's rest no longer leaves
+  an older wait timer behind, and stopping or discarding a measurement after a mount change no longer skips later
+  mount changes, leaves a stale exact size shown, or ignores hard-drive rest.
+- After an update, before you restart Nautilus, the running extension no longer keeps checking in the background
+  for folders that aren't open, and a renamed folder in Nautilus 50 no longer flashes `?` while waiting for Nautilus
+  to update its path.
 
 ## 1.3.10 (2027-01-01)
 

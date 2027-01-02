@@ -25,16 +25,21 @@ def real_files():
 
 @pytest.fixture(autouse=True)
 def close_fds(monkeypatch):
-    """Remove GLib unix-fd sources and close Mounts/Watches file descriptors after each test."""
+    """Remove GLib sources and close Mounts/Watches file descriptors after each test."""
     sources, all_mounts, all_watches = [], [], []
     add_fd = GLib.unix_fd_add_full
+    add_timeout = GLib.timeout_add
+    add_timeout_s = GLib.timeout_add_seconds
+    add_idle = GLib.idle_add
     mounts_init = folder_size.Mounts.__init__
     watches_init = folder_size.Watches.__init__
 
-    def spy_fd(*args, **kwargs):
-        sid = add_fd(*args, **kwargs)
-        sources.append(sid)
-        return sid
+    def track(fn):
+        def wrapper(*args, **kwargs):
+            sid = fn(*args, **kwargs)
+            sources.append(sid)
+            return sid
+        return wrapper
 
     def spy_mounts(self, *args, **kwargs):
         mounts_init(self, *args, **kwargs)
@@ -44,7 +49,10 @@ def close_fds(monkeypatch):
         watches_init(self, *args, **kwargs)
         all_watches.append(self)
 
-    monkeypatch.setattr(GLib, "unix_fd_add_full", spy_fd)
+    monkeypatch.setattr(GLib, "unix_fd_add_full", track(add_fd))
+    monkeypatch.setattr(GLib, "timeout_add", track(add_timeout))
+    monkeypatch.setattr(GLib, "timeout_add_seconds", track(add_timeout_s))
+    monkeypatch.setattr(GLib, "idle_add", track(add_idle))
     monkeypatch.setattr(folder_size.Mounts, "__init__", spy_mounts)
     monkeypatch.setattr(folder_size.Watches, "__init__", spy_watches)
     yield
@@ -57,5 +65,8 @@ def close_fds(monkeypatch):
             mounts._source.close()
     for watches in all_watches:
         if watches._fd >= 0:
-            os.close(watches._fd)
+            try:
+                os.close(watches._fd)
+            except OSError:
+                pass
             watches._fd = -1

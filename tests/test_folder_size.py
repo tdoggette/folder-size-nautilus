@@ -465,25 +465,25 @@ def test_scattered_and_duplicate_mounts_block_descendants(tmp_path):
         (disk / "queue/rotational").write_text(f"{spin}\n")
         (tmp_path / "block").mkdir(exist_ok=True)
         (tmp_path / "block" / dev).symlink_to(disk)
-    # Case 1: duplicate 8:2 contains 8:4 HDD, while 8:4 is also mounted directly.
+    # Case 1: duplicate 8:2 contains 8:4 HDD, while 8:4 is also mounted deeper directly.
     (tmp_path / "mounts").write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         "2 1 8:2 / /d/first rw - ext4 /dev/sdb1 rw\n"
         "3 1 8:2 / /d/second rw - ext4 /dev/sdb1 rw\n"
         "4 3 8:4 / /d/second/sub rw - ext4 /dev/sdd1 rw\n"
-        "5 1 8:4 / /d/direct rw - ext4 /dev/sdd1 rw\n")
+        "5 1 8:4 / /d/a/b/direct rw - ext4 /dev/sdd1 rw\n")
     mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
-    assert mounts.disks_inside("/d") == ["/d/first", "/d/direct"]
+    assert mounts.disks_inside("/d") == ["/d/first", "/d/a/b/direct"]
     assert mounts.skipped_disks_inside("/d") == ["/d/second"]
     assert mounts.has_unmeasured_inside("/d") is True
-    # Case 2: scattered exFAT HDD contains 8:4 HDD, while 8:4 is also mounted directly.
+    # Case 2: scattered exFAT HDD contains 8:4 HDD, while 8:4 is also mounted deeper directly.
     (tmp_path / "mounts").write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         "2 1 8:3 / /d/exfat rw - exfat /dev/sdc1 rw\n"
         "3 2 8:4 / /d/exfat/sub rw - ext4 /dev/sdd1 rw\n"
-        "4 1 8:4 / /d/direct rw - ext4 /dev/sdd1 rw\n")
+        "4 1 8:4 / /d/a/b/direct rw - ext4 /dev/sdd1 rw\n")
     mounts._load()
-    assert mounts.disks_inside("/d") == ["/d/direct"]
+    assert mounts.disks_inside("/d") == ["/d/a/b/direct"]
     assert mounts.has_unmeasured_inside("/d")
 
 
@@ -837,7 +837,7 @@ def test_sibling_duplicate_mount_does_not_hide_unmeasured_or_unique_disk(tmp_pat
     mounts._load()
     assert mounts.has_unmeasured_inside("/d") is True
 
-    # Layout 3: pseudo-fs proc under sibling duplicate /d/second does not flag unmeasured.
+    # Layout 3: duplicate /d/second marks >= even with only pseudo-fs proc underneath.
     mounts_file.write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         "2 1 8:2 / /d/first rw - ext4 /dev/sdb1 rw\n"
@@ -1705,3 +1705,98 @@ def test_parse_handles_chroot_top_level_sibling_overmounts(tmp_path):
     assert mounts._table["/chroot"][2] == "8:3"
 
 
+def test_non_pseudo_submounts_under_proc_and_sys_mark_unmeasured(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    # Non-pseudo tmpfs mask or ext4 disk under /chroot/proc and /chroot/sys must mark >=.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:20 / /chroot/proc rw - proc proc rw\n"
+        "3 2 0:21 / /chroot/proc/acpi rw - tmpfs tmpfs rw\n"
+        "4 1 0:22 / /chroot/sys rw - sysfs sysfs rw\n"
+        "5 4 8:2 / /chroot/sys/data rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts._table["/chroot/proc/acpi"][0] == "tmpfs"
+    assert mounts._table["/chroot/sys/data"][0] == "ext4"
+    assert mounts.has_unmeasured_inside("/chroot") is True
+
+    # Nested pseudo-filesystems under /chroot/proc and /chroot/sys stay exact.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:20 / /chroot/proc rw - proc proc rw\n"
+        "3 2 0:21 / /chroot/proc/sys/fs/binfmt_misc rw - binfmt_misc binfmt_misc rw\n"
+        "4 1 0:22 / /chroot/sys rw - sysfs sysfs rw\n"
+        "5 4 0:23 / /chroot/sys/fs/cgroup rw - cgroup2 cgroup2 rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside("/chroot") is False
+
+    # A pseudo-fs behind a network share keeps its children labelled "behind nfs4".
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:50 / /mnt/nfs rw - nfs4 server:/export rw\n"
+        "3 2 0:20 / /mnt/nfs/proc rw - proc proc rw\n"
+        "4 3 8:2 / /mnt/nfs/proc/disk rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert mounts._table["/mnt/nfs/proc/disk"][0] == "behind nfs4"
+    assert mounts.is_local("/mnt/nfs/proc/disk") is False
+
+
+def test_parse_keeps_submount_of_winning_overmount_and_scales(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /mnt rw - ext4 /dev/sdb1 rw\n"
+        "3 2 8:3 / /mnt/old_sub rw - ext4 /dev/sdc1 rw\n"
+        "4 1 8:4 / /mnt rw - ext4 /dev/sdd1 rw\n"
+        "5 4 8:5 / /mnt/new_sub rw - ext4 /dev/sde1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts._table["/mnt"][2] == "8:4"
+    assert "/mnt/old_sub" not in mounts._table
+    assert mounts._table["/mnt/new_sub"][2] == "8:5"
+
+    # Many sibling mounts directly under "/" parse quickly with linear-time visible_kids.
+    lines = ["1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"]
+    for i in range(2, 502):
+        lines.append(f"{i} 1 7:{i} / /snap/pkg{i}/1 ro - squashfs /dev/loop{i} ro\n")
+    mounts_file.write_text("".join(lines))
+    mounts._load()
+    assert len(mounts._table) == 501
+
+
+def test_follow_dotdot_under_autofs_local_and_non_root_composefs(tmp_path, monkeypatch):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:40 / /mnt/auto rw - autofs systemd-1 rw\n"
+        "3 2 8:2 / /mnt/auto/local rw - ext4 /dev/sdb1 rw\n"
+        "4 1 0:50 / /mnt/comp ro - overlay composefs ro\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    asked = []
+    links = {
+        "/home/alice/in_local": "/mnt/auto/local/sub/../docs",
+        "/home/alice/up_to_auto": "/mnt/auto/local/../../home/alice",
+        "/mnt/comp/link": "/home/alice/target",
+    }
+
+    def fake_readlink(path):
+        asked.append(path)
+        if path in links:
+            return links[path]
+        raise OSError
+
+    monkeypatch.setattr(os, "readlink", fake_readlink)
+    assert mounts.real("/home/alice/in_local") == "/mnt/auto/local/docs"
+    # Stopping at non-readable autofs avoids escaping into /home/alice via lexical "..".
+    resolved = mounts.real("/home/alice/up_to_auto")
+    assert resolved == "/mnt/auto"
+    assert "/mnt/auto" not in asked
+    # Non-root overlay composefs is not trusted for readlink.
+    assert mounts.real("/mnt/comp/link") == "/mnt/comp/link"
+    assert "/mnt/comp/link" not in asked
