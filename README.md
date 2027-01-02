@@ -52,17 +52,17 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 | `1.2 GB` | Total size of the files inside. A file with several hard links counts once. |
 | `≥ 1.2 GB` | Part of the folder can't be read or isn't included, so the real total may be larger. |
 | `…` | Being measured for the first time. |
-| as in the Size column, such as `12 items` or `—` | Not measured: a link, a system folder such as `/proc`, anything on a network drive, or a folder on a hard drive with exFAT or FAT. |
+| as in the Size column, such as `12 items` or `—` | Not measured: `/`, a link, a system folder such as `/proc`, anything on a network drive, or a folder on a hard drive with exFAT or FAT. |
 | `?` | Measuring failed and no earlier size is known, or the folder has gone. Also for new folders after an update, until you restart Nautilus. |
 
 This is the size of the files' contents, not the disk space they occupy. Other local
-disks mounted inside a folder are included. Not included when mounted inside another
-folder are hard drives with exFAT or FAT, CDs and DVDs and images of them (ISO and UDF files),
-SquashFS and EROFS images (such as snaps), folders kept in memory (`tmpfs`, `ramfs`), network
-shares, local disks mounted inside `tmpfs` or `autofs` (such as `/run/media/...` when viewing `/`),
-and whatever else [can have a server behind it](#limits). Folders containing those (other than
-kernel pseudo-filesystems such as `/proc` or empty `autofs` points) or unmounted Btrfs subvolumes
-are marked `≥`, without stopping the measured parts from updating by themselves.
+disks mounted inside a folder are included, except hard drives with exFAT or FAT, CDs and
+DVDs and images of them (ISO and UDF files), SquashFS and EROFS images (such as snaps),
+folders kept in memory (`tmpfs`, `ramfs`), network shares, local disks mounted inside a
+`tmpfs` or `autofs` folder within it, and whatever else [can have a server behind it](#limits).
+Folders containing those (other than kernel pseudo-filesystems such as `/proc` or empty
+`autofs` points) or unmounted Btrfs subvolumes are marked `≥`, without stopping the measured
+parts from updating by themselves.
 
 ## Limits
 
@@ -109,7 +109,7 @@ are marked `≥`, without stopping the measured parts from updating by themselve
   can't be told from a real one. A disk of your own that is mounted inside a folder on a server isn't measured
   either, as the way to it leads through the server. If the whole system starts from a server, its local disks
   are still measured. If a network drive is connected right over a
-  folder that is being measured, it may be opened once before measuring stops. If your home folder is on a server, so are the extension's own files.
+  folder that is being measured, it may be asked about a few folders before measuring stops. If your home folder is on a server, so are the extension's own files.
 - **Hard links.** If a folder holds a file with more than one name and that file is changed
   through a name outside the folder, the new size shows when you click in the folder. If the
   extra name outside was created after the folder was already scanned, press F5 instead
@@ -117,20 +117,18 @@ are marked `≥`, without stopping the measured parts from updating by themselve
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
 - **Other disks.** Other local disks mounted inside a folder (such as another partition or a USB
-  drive) are counted once each. If a folder or file on the same disk is mounted a second time
-  inside a folder you are viewing (a *bind mount*), it is counted once rather than twice (unlike `du`,
-  which counts it in both places) — except on Btrfs, where a subfolder bind-mounted elsewhere can't
-  be told from a separate subvolume and is skipped with `≥` (bind-mounted files and in-place mounts
-  still count once). Separately mounted Btrfs parts (subvolumes) that don't sit inside one another
-  are each counted once. When mounts overlap, when a duplicate copy has another disk or network
-  drive inside it (system folders such as `/proc` don't count), or when the original folder or file
-  is itself hidden behind another mount or was replaced while still mounted, the extra copy is
-  skipped and the folder is marked `≥` rather than showing a size that could be wrong.
+  drive), and separately mounted Btrfs parts (subvolumes) that don't sit inside one another, are
+  each counted once; a folder or file mounted back onto itself (for example to make it read-only)
+  counts once where it sits. If a disk, folder, or file is mounted a second time inside the same
+  folder (a *bind mount* or duplicate mount), or mounts overlap (including a top-level Btrfs mount
+  or a Btrfs subfolder bind-mounted elsewhere), the extra mount is skipped and the folder is marked
+  `≥` rather than counting it twice or risking a wrong size.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
-- **Unreadable folders.** Folders your account can't open are marked `≥`. Rootless container
-  tools such as Podman, Toolbox and Distrobox keep files under your home folder belonging to
-  other user IDs, so your home folder will permanently show `≥` if you use them.
+- **Unreadable folders.** Folders your account can't open are marked `≥`, and changes deeper inside
+  such a folder show after a click. Rootless container tools such as Podman, Toolbox and Distrobox
+  keep files under your home folder belonging to other user IDs, so your home folder usually shows
+  `≥` if you use them.
 
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a
 terminal: errors from the extension are printed there.
@@ -251,9 +249,9 @@ but one with exFAT, which is left alone since 1.3.4.
   long as that took, up to an hour. While the helper is paused for a newer request, that doesn't
   count as work. But waiting for a backup to leave it a turn does: it can't be told from a slow
   drive, and a longer rest is right for a busy one. A hard drive mounted inside a folder counts too.
-  Completed scans exclude time paused for newer requests. Failed scans, and hard-drive scans stopped
-  by an inside mount change when a `≥` size is already shown, rest in memory using elapsed time without
-  saving a stale size or rest to disk; scans interrupted by leaving a folder or hiding the column don't rest.
+  Failed scans, and hard-drive scans stopped by an inside mount change when no local disk was added
+  or removed and a `≥` size is already shown, rest in memory using elapsed time without saving a
+  stale size or rest to disk; scans interrupted by leaving a folder or hiding the column don't rest.
 - **Rests outlive Nautilus.** It ends soon after its last window is closed. Without a saved rest,
   opening a folder again read it all from the drive again. Linux gives each disk a new number when
   it is plugged in, so a rest doesn't count for a drive that was away: another computer may
@@ -272,12 +270,12 @@ but one with exFAT, which is left alone since 1.3.4.
   with a share that counts what it is asked, Nautilus asked as much with this as
   without. What is mounted inside a local folder without being a disk
   isn't even asked what it is.
-- **Disks inside a folder.** Mount visibility follows the mount tree (`mnt_id`/`parent_id`), and
-  mounts inside a folder are planned in one shallowest-first pass (widest root first on ties).
-  Each local disk or non-overlapping Btrfs subvolume is counted once, duplicate copies are skipped
-  without `≥` unless their original copy is shadowed by another mount or was replaced (`(deleted)`),
-  Btrfs subfolder bind mounts are skipped with `≥` (while file bind mounts and in-place mounts count
-  once), and overlapping mounts or skipped duplicates with non-pseudo mounts beneath them mark the folder `≥`.
+- **Disks inside a folder.** Hidden mounts covered by another mount are ignored by following the
+  mount hierarchy, and the remaining mounts inside a folder are planned in one shallowest-first pass
+  (widest root first on ties). Separate local disks, disjoint bind mounts, non-overlapping Btrfs
+  subvolumes, and folders or files mounted back onto themselves are each counted once; any duplicate
+  or overlapping mount inside the same folder, or any skipped mount with non-system mounts beneath it,
+  marks the folder `≥`.
 - **What changed meanwhile.** Each level of a folder is watched before the helper reads it,
   so changes that happen during measuring are caught without needing a second full scan.
 - **Renamed folders.** Nautilus 50 doesn't tell extensions that a file was renamed, as

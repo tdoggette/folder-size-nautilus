@@ -79,7 +79,7 @@ def test_links_are_followed_but_not_into_a_share(mounts, monkeypatch):
 
     monkeypatch.setattr(os, "readlink", readlink)
     for path, real in (("/", "/"), ("/home/me", "/home/me"), ("/c/a/z", "/home/me/nas/x/z"),
-                       ("/home/me/b", "/home/me/nas/y"), ("/c/up/z", "/data/photos/z"),
+                       ("/home/me/b", "/home/me/nas/x"), ("/c/up/z", "/data/photos/z"),
                        ("/home/me/round/z", "/home/me/round/z")):
         assert mounts.real(path) == real
         assert mounts.real(path) == real   # remembered
@@ -372,7 +372,7 @@ def test_duplicate_disks_and_pseudo_fs_do_not_flag_unmeasured(mounts, tmp_path):
     assert plain.skipped_disks_inside("/d") == []
     assert not plain.has_unmeasured_inside("/d")
     assert plain.skipped_disks_inside("/") == ["/d/bind"]
-    assert not plain.has_unmeasured_inside("/")
+    assert plain.has_unmeasured_inside("/") is True
 
 
 def test_symlink_loop_with_parent_does_not_escape(mounts, monkeypatch):
@@ -845,7 +845,7 @@ def test_sibling_duplicate_mount_does_not_hide_unmeasured_or_unique_disk(tmp_pat
         "4 3 0:20 / /d/second/proc rw - proc proc rw\n"
     )
     mounts._load()
-    assert mounts.has_unmeasured_inside("/d") is False
+    assert mounts.has_unmeasured_inside("/d") is True
 
     # Layout 4: disk 8:4 mounted under skipped duplicate /d/second conservatively marks >=.
     mounts_file.write_text(
@@ -987,7 +987,7 @@ def test_btrfs_overlapping_and_ext4_broader_and_self_mounts(tmp_path):
     )
     mounts._load()
     assert mounts.skipped_disks_inside("/") == ["/mnt/root"]
-    assert mounts.has_unmeasured_inside("/") is False
+    assert mounts.has_unmeasured_inside("/") is True
     assert mounts.skipped_disks_inside("/mnt") == ["/mnt/root"]
     assert mounts.has_unmeasured_inside("/mnt") is True
 
@@ -998,7 +998,7 @@ def test_btrfs_overlapping_and_ext4_broader_and_self_mounts(tmp_path):
     )
     mounts._load()
     assert mounts.skipped_disks_inside("/data") == ["/data/sub/same"]
-    assert mounts.has_unmeasured_inside("/data") is False
+    assert mounts.has_unmeasured_inside("/data") is True
     assert mounts.has_unmeasured_inside("/data/sub") is True
 
     # Bind mount of outside dir inside a self-mount marks >=.
@@ -1065,7 +1065,7 @@ def test_bind_mount_of_own_disk_inside_other_disk(tmp_path):
     assert mounts.has_unmeasured_inside("/mnt") is False
     assert mounts.disks_inside("/") == ["/mnt/usb"]
     assert mounts.skipped_disks_inside("/") == ["/mnt/usb/home"]
-    assert mounts.has_unmeasured_inside("/") is False
+    assert mounts.has_unmeasured_inside("/") is True
 
     # Ancestor of /mnt mounted inside another disk under /mnt.
     mounts_file.write_text(
@@ -1088,7 +1088,7 @@ def test_bind_mount_of_own_disk_inside_other_disk(tmp_path):
     mounts._load()
     assert mounts.disks_inside("/mnt") == ["/mnt/usb"]
     assert mounts.skipped_disks_inside("/mnt") == ["/mnt/usb/sub"]
-    assert mounts.has_unmeasured_inside("/mnt") is False
+    assert mounts.has_unmeasured_inside("/mnt") is True
 
     # Btrfs ancestor subvolume mounted inside another disk under /data/sub.
     mounts_file.write_text(
@@ -1112,11 +1112,11 @@ def test_chained_inplace_bind_mount_does_not_hide_self_mount(tmp_path):
     )
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
     assert mounts.skipped_disks_inside("/d") == ["/d/a/b"]
-    assert mounts.has_unmeasured_inside("/d") is False
+    assert mounts.has_unmeasured_inside("/d") is True
     assert mounts.skipped_disks_inside("/d/a") == ["/d/a/b"]
     assert mounts.has_unmeasured_inside("/d/a") is True
     assert mounts.skipped_disks_inside("/") == ["/d/a/b"]
-    assert mounts.has_unmeasured_inside("/") is False
+    assert mounts.has_unmeasured_inside("/") is True
 
     # Non-in-place bind mount /x = /d/a: /x/b = /d overlaps /x and must be skipped with >=.
     mounts_file.write_text(
@@ -1445,7 +1445,7 @@ def test_covered_file_bind_mount_and_shadowed_covering_source(tmp_path):
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
     assert str(bound_file) in mounts.skipped_disks_inside(str(data))
     assert str(outside_file) not in mounts.skipped_disks_inside(str(tmp_path))
-    assert mounts.has_unmeasured_inside(str(data)) is False
+    assert mounts.has_unmeasured_inside(str(data)) is True
 
     # Shadowed covering source: /data/x has sdc mounted over it, so bind /data/y -> sdb:/x
     # is skipped with >= rather than undercounting sdb:/x with an exact total.
@@ -1479,7 +1479,7 @@ def test_covered_file_bind_mount_and_shadowed_covering_source(tmp_path):
     mounts._load()
     assert mounts.has_unmeasured_inside("/data") is True
 
-    # B6: proc or autofs shadowing the covering source also marks >=.
+    # proc or autofs shadowing the covering source also marks >=.
     for shadow_type, shadow_src in (("proc", "proc"), ("autofs", "systemd-1")):
         mounts_file.write_text(
             "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
@@ -1510,7 +1510,7 @@ def test_file_bind_mount_edge_cases(tmp_path):
     dup_file.write_bytes(b"world")
 
     mounts_file = tmp_path / "mounts"
-    # (1) In-place read-only file bind mount on ext4 and Btrfs is NOT skipped.
+    # (1) In-place read-only file bind mount on ext4 and Btrfs is NOT skipped (exact).
     for fstype, dev, root_prefix in (("ext4", "8:1", ""), ("btrfs", "0:30", "/@")):
         mounts_file.write_text(
             f"1 0 {dev} {root_prefix or '/'} / rw - {fstype} /dev/sda1 rw\n"
@@ -1520,16 +1520,16 @@ def test_file_bind_mount_edge_cases(tmp_path):
         assert str(f) not in mounts.skipped_disks_inside(str(a))
         assert mounts.has_unmeasured_inside(str(a)) is False
 
-    # (2) Btrfs same-disk file bind mount IS skipped without >=.
+    # (2) Btrfs same-disk file bind mount IS skipped with >=.
     mounts_file.write_text(
         "1 0 0:30 /@ / rw - btrfs /dev/sda1 rw\n"
         f"2 1 0:30 /@{f} {f_copy} rw - btrfs /dev/sda1 rw\n"
     )
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
     assert mounts.skipped_disks_inside(str(a)) == [str(f_copy)]
-    assert mounts.has_unmeasured_inside(str(a)) is False
+    assert mounts.has_unmeasured_inside(str(a)) is True
 
-    # (3a) Two bind mounts of the same outside file skip the second copy.
+    # (3a) Two bind mounts of the same outside file skip the second copy with >=.
     mounts_file.write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         f"2 1 8:2 /ext/file {f1} rw - ext4 /dev/sdb1 rw\n"
@@ -1537,10 +1537,10 @@ def test_file_bind_mount_edge_cases(tmp_path):
     )
     mounts._load()
     assert mounts.skipped_disks_inside(str(a)) == [str(f2)]
-    assert mounts.has_unmeasured_inside(str(a)) is False
+    assert mounts.has_unmeasured_inside(str(a)) is True
 
-    # (3b) Same-depth dir mount wins over file bind mount (exact); shallower file bind mount +
-    # deeper dir mount of same disk skips the deeper dir with >=.
+    # (3b) Same-depth dir mount wins over file bind mount (skipped with >=); shallower file bind
+    # mount + deeper dir mount of same disk skips the deeper dir with >=.
     mounts_file.write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         f"2 1 8:2 /ext/file {f1} rw - ext4 /dev/sdb1 rw\n"
@@ -1549,7 +1549,7 @@ def test_file_bind_mount_edge_cases(tmp_path):
     mounts._load()
     assert mounts.disks_inside(str(a)) == [str(sub_dir)]
     assert mounts.skipped_disks_inside(str(a)) == [str(f1)]
-    assert mounts.has_unmeasured_inside(str(a)) is False
+    assert mounts.has_unmeasured_inside(str(a)) is True
 
     deep_sub = a / "nested/sub"
     deep_sub.mkdir(parents=True)
@@ -1571,14 +1571,15 @@ def test_file_bind_mount_edge_cases(tmp_path):
     mounts._load()
     assert mounts.has_unmeasured_inside(str(a)) is True
 
-    # (5) Atomically replaced bind-mount source ending in " (deleted)" marks >=.
-    mounts_file.write_text(
-        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
-        f"2 1 8:1 {f}\\040(deleted) {f_copy} rw - ext4 /dev/sda1 rw\n"
-    )
-    mounts._load()
-    assert mounts.skipped_disks_inside(str(a)) == [str(f_copy)]
-    assert mounts.has_unmeasured_inside(str(a)) is True
+    # (5) Atomically replaced bind-mount source (Linux mountinfo appends //deleted) marks >=.
+    for suffix in ("//deleted", "\\040(deleted)"):
+        mounts_file.write_text(
+            "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            f"2 1 8:1 {f}{suffix} {f_copy} rw - ext4 /dev/sda1 rw\n"
+        )
+        mounts._load()
+        assert mounts.skipped_disks_inside(str(a)) == [str(f_copy)]
+        assert mounts.has_unmeasured_inside(str(a)) is True
 
 
 def test_mount_parse_respects_mount_tree_visibility(tmp_path):
@@ -1618,4 +1619,89 @@ def test_mount_parse_respects_mount_tree_visibility(tmp_path):
 
 def test_root_entry_parent_is_empty():
     assert fs.Entry("/").parent == ""
+
+
+def test_overlapping_self_bind_mounts_mark_unmeasured(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    # Narrower onto broader: mount --bind /box/a/b /box/a
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 /box/a/b /box/a rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.skipped_disks_inside("/box") == ["/box/a"]
+    assert mounts.has_unmeasured_inside("/box") is True
+
+    # Broader onto narrower: mount --bind /box/a /box/a/b
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 /box/a /box/a/b rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.skipped_disks_inside("/box") == ["/box/a/b"]
+    assert mounts.has_unmeasured_inside("/box") is True
+
+
+def test_non_pseudo_mount_under_devtmpfs_marks_unmeasured(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:5 / /chroot/dev rw - devtmpfs devtmpfs rw\n"
+        "3 2 0:25 / /chroot/dev/shm rw - tmpfs tmpfs rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.has_unmeasured_inside("/chroot") is True
+
+    # Only pseudo-fs (devpts) under devtmpfs does not mark >=.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:5 / /chroot/dev rw - devtmpfs devtmpfs rw\n"
+        "3 2 0:26 / /chroot/dev/pts rw - devpts devpts rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside("/chroot") is False
+
+
+def test_follow_does_not_escape_non_local_mount_with_dotdot(tmp_path, monkeypatch):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:50 / /mnt/share rw - nfs4 server:/export rw\n"
+        "3 1 0:40 / /mnt/auto rw - autofs systemd-1 rw\n"
+        "4 3 8:2 / /mnt/auto/local rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    links = {
+        "/home/alice/escape": "/mnt/share/link_dir/../../../home/alice/Documents",
+        "/home/alice/auto_local": "/mnt/auto/local/docs",
+    }
+
+    def fake_readlink(path):
+        if path in links:
+            return links[path]
+        raise OSError
+
+    monkeypatch.setattr(os, "readlink", fake_readlink)
+    resolved = mounts.real("/home/alice/escape")
+    assert resolved.startswith("/mnt/share")
+    assert mounts.is_local(resolved) is False
+    assert mounts.real("/home/alice/auto_local") == "/mnt/auto/local/docs"
+    assert mounts.is_local("/mnt/auto/local/docs") is True
+
+
+def test_parse_handles_chroot_top_level_sibling_overmounts(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    # Two top-level rows sharing missing parent_id 99: sibling prefix hides earlier submount.
+    mounts_file.write_text(
+        "10 99 8:2 / /chroot/sub rw - ext4 /dev/sdb1 rw\n"
+        "11 99 8:3 / /chroot rw - ext4 /dev/sdc1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert "/chroot/sub" not in mounts._table
+    assert mounts._table["/chroot"][2] == "8:3"
+
 

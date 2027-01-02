@@ -135,8 +135,8 @@ foldersize doesn't load in Nautilus 50. The other two of the first table do, but
   pause.
 - **Rows 20 and 21:** the change is made in a folder with 130 directories inside. show-folder-size-nautilus
   waits 1 s on purpose, to collect changes. It watches all levels only in folders
-  with up to 32 directories, where it would notice 21 as well. In a folder of this size, it notices row 21
-  when the folder is next shown. "Never" is within 4 s; the others notice when the folder is opened or reloaded.
+  with up to 32 directories, where it would notice 21 as well. In a folder of this size, it notices the change
+  12 levels down when the folder is next shown. "Never" is within 4 s; the others notice when the folder is opened or reloaded.
 - **Rows 22 and 23:** another program reads at random for 6 s from when the folder is
   opened. Letting it go first has a price: on a busy hard drive, sizes take longer to show. The result also depends on how Linux
   shares out the disk; this was with the `mq-deadline` scheduler.

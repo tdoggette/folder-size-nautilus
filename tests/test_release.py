@@ -34,4 +34,3 @@ def test_public_identifiers_are_unchanged():
     assert 'ATTRIBUTE = "folder_size_nautilus_total"' in code
     assert "class FolderSizeNautilusExtension(" in code
     assert "column=FolderSize::total" in read("install.sh")
-
