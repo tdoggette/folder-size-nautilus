@@ -231,3 +231,22 @@ def test_local_install_does_not_create_checksum_temp_file(home):
                             capture_output=True, text=True, check=False)
     assert result.returncode == 0
     assert "folder_size_sha" not in log.read_text()
+
+
+def test_has_bindings_checks_nautilus_4_extension_dir(home):
+    ext_dir = home / "custom-nautilus-ext"
+    ext_dir.mkdir()
+    (ext_dir / "libnautilus-python.so").touch()
+    body = open(f"{REPOSITORY}/install.sh", encoding="utf-8").read().split(
+        "has_bindings() {")[1].split("\n}\n")[0]
+    found = subprocess.run(
+        ["sh", "-c", "has_bindings() {" + body + "\n}\nhas_bindings\n"],
+        env={"HOME": str(home), "NAUTILUS_4_EXTENSION_DIR": str(ext_dir)},
+        capture_output=True, text=True, check=False)
+    assert found.returncode == 0
+    missing = subprocess.run(
+        ["sh", "-c", "has_bindings() {" + body + "\n}\nhas_bindings\n"],
+        env={"HOME": str(home), "NAUTILUS_4_EXTENSION_DIR": str(home / "empty")},
+        capture_output=True, text=True, check=False)
+    assert missing.returncode != 0 or os.path.exists("/usr/lib/x86_64-linux-gnu/nautilus/extensions-4/libnautilus-python.so")
+

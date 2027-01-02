@@ -40,7 +40,8 @@ def test_public_identifiers_are_unchanged():
     from gi.repository import Nautilus
 
     cls = folder_size.FolderSizeNautilusExtension
-    assert issubclass(cls, (Nautilus.ColumnProvider, Nautilus.InfoProvider, Nautilus.MenuProvider))
+    assert all(issubclass(cls, p) for p in (
+        Nautilus.ColumnProvider, Nautilus.InfoProvider, Nautilus.MenuProvider))
     stub = types.SimpleNamespace(_visibility=folder_size.ColumnVisibility(None, lambda: None))
     column = cls.get_columns(stub)[0]
     assert column.props.name == folder_size.COLUMN == "FolderSize::total"

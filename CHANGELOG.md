@@ -7,12 +7,13 @@ What changed for people who use this. The newest version is first. To update, ru
 ## 1.4.0 (2027-01-02)
 
 ### Changed
-- Simpler handling of disks mounted inside a folder. Separate local disks, non-overlapping bind mounts and
-  Btrfs parts (subvolumes), and folders or files mounted back onto themselves are each counted once. Any duplicate
-  or overlapping mount inside the same folder — including a bind mount of a folder or file already inside it, a
-  top-level Btrfs mount, or a broader mount of the same disk — is now skipped and marks the folder `≥` rather than
-  counting it twice or risking a wrong size. Hard-drive folders that were resting under an older version are
-  measured once more after updating.
+- Simpler handling of disks mounted inside a folder. Separate local disks, non-overlapping bind mounts,
+  Btrfs parts (subvolumes) mounted separately or in their natural place inside a parent subvolume (such as
+  `/.snapshots`), and folders or files mounted back onto themselves are each counted once. Any duplicate
+  or out-of-place overlapping mount inside the same folder — including a bind mount of a folder or file already
+  inside it, a top-level Btrfs mount, or a broader mount of the same disk — is now skipped and marks the folder
+  `≥` rather than counting it twice or risking a wrong size. Hard-drive folders that were resting under an older
+  version are measured once more after updating.
 - On systems with a hard drive, separate datasets of the same ZFS pool now take turns one at a time instead of being
   measured side by side.
 - When mounts change inside a folder that is being measured, the old measurement stops right away. On a hard drive,
@@ -40,8 +41,16 @@ What changed for people who use this. The newest version is first. To update, ru
 - Stopping or discarding a measurement after a mount change no longer skips later mount changes, leaves a stale
   exact size shown, or ignores hard-drive rest.
 - After an update, before you restart Nautilus, the running extension no longer keeps checking in the background
-  for folders that aren't open, and a renamed folder in Nautilus 50 no longer flashes `?` while waiting for Nautilus
-  to update its path.
+  for folders that aren't open, and a renamed folder in Nautilus 50 and later no longer flashes `?` while waiting
+  for Nautilus to update its path.
+- Running into the extension's own cache folder (`~/.cache/folder-size-nautilus`) or an unreadable folder such as
+  `lost+found` no longer stops live updates for deeper readable folders.
+- The helper now runs with the same Python interpreter Nautilus uses instead of whichever `python3` comes first on
+  `PATH` (fixing NixOS and systems with tools such as `pyenv` or `conda`), and `install.sh` also checks
+  `NAUTILUS_4_EXTENSION_DIR` when looking for Nautilus's Python bindings.
+- Uninstalling while Nautilus is still running no longer recreates the saved sizes file before Nautilus restarts.
+- A previously saved exact size is now marked `≥` as soon as an unmeasured mount is present inside the folder, even
+  while the column is hidden.
 
 ## 1.3.10 (2027-01-01)
 

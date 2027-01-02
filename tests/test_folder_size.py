@@ -2,6 +2,7 @@
 
 import os
 import random
+import sys
 
 import pytest
 
@@ -1886,4 +1887,58 @@ def test_mounts_changed_skips_callback_when_load_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(mounts, "_load", orig_load)
     assert mounts._changed() == fs.GLib.SOURCE_CONTINUE
     assert called == [1]
+
+
+def test_scanner_prefers_base_prefix_python_and_falls_back_to_path(tmp_path, monkeypatch):
+    fake_prefix = tmp_path / "sys_python"
+    bin_dir = fake_prefix / "bin"
+    bin_dir.mkdir(parents=True)
+    ver_name = f"python{sys.version_info[0]}.{sys.version_info[1]}"
+    ver_py = bin_dir / ver_name
+    ver_py.write_text("#!/bin/sh\n")
+    ver_py.chmod(0o755)
+    fallback_py = str(tmp_path / "path_python3")
+    monkeypatch.setattr(sys, "base_prefix", str(fake_prefix))
+    monkeypatch.setattr(
+        fs.GLib, "find_program_in_path",
+        lambda name: fallback_py if name == "python3" else None)
+    mounts_file = tmp_path / "no_mounts"
+    mounts_file.write_text("")
+    mounts = fs.Mounts(mounts_file, tmp_path / "no_sys")
+    scanner = fs.Scanner(mounts, lambda _e: True, lambda _e: None, lambda *_a: None)
+    assert scanner._command[0] == str(ver_py)
+
+    # Remove versioned executable; falls back to python3 in base_prefix/bin.
+    ver_py.unlink()
+    plain_py = bin_dir / "python3"
+    plain_py.write_text("#!/bin/sh\n")
+    plain_py.chmod(0o755)
+    scanner = fs.Scanner(mounts, lambda _e: True, lambda _e: None, lambda *_a: None)
+    assert scanner._command[0] == str(plain_py)
+
+    # Remove both; falls back to PATH lookup.
+    plain_py.unlink()
+    scanner = fs.Scanner(mounts, lambda _e: True, lambda _e: None, lambda *_a: None)
+    assert scanner._command[0] == fallback_py
+
+
+def test_zfs_snapshot_source_groups_with_pool(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 0:30 / / rw - zfs rpool/ROOT rw\n"
+        "2 1 0:31 / /snap rw - zfs rpool@backup rw\n")
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.disk("/")[0] == mounts.disk("/snap")[0] == "zfs:rpool"
+
+
+def test_saved_sizes_skips_save_when_extension_file_missing(tmp_path, monkeypatch):
+    cache_file = tmp_path / "cache" / "sizes.json"
+    saved = fs.SavedSizes(str(cache_file))
+    saved._sizes = {"/d": [100, False]}
+    monkeypatch.setattr(fs, "__file__", str(tmp_path / "uninstalled_folder_size.py"))
+    assert saved._save() == fs.GLib.SOURCE_REMOVE
+    assert not cache_file.exists()
+    assert not cache_file.parent.exists()
+
 

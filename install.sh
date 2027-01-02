@@ -29,6 +29,7 @@ check_nautilus_version() {
 }
 
 has_bindings() {
+    [ -n "${NAUTILUS_4_EXTENSION_DIR-}" ] && [ -e "$NAUTILUS_4_EXTENSION_DIR/libnautilus-python.so" ] && return 0
     for file in /usr/lib*/nautilus/extensions-4/libnautilus-python.so \
                 /usr/lib/*/nautilus/extensions-4/libnautilus-python.so \
                 /usr/local/lib*/nautilus/extensions-4/libnautilus-python.so \

@@ -81,12 +81,12 @@ or unmounted Btrfs subvolumes are marked `≥`, without stopping the measured pa
     until the drive is unplugged or the computer restarts (except on ZFS or Linux older than 5.15).
   - ZFS doesn't tell which kind of drive it uses. If the computer has a hard drive, it is treated like one.
 - **Its own folder.** Where this keeps the sizes, in `~/.cache`, changes show after a click.
-- **Renamed folders.** A renamed folder is measured again, so a large one can show `…` for a while (in Nautilus 50 the old size stays shown meanwhile).
+- **Renamed folders.** A renamed folder is measured again, so a large one can show `…` for a while (in Nautilus 50 and later the old size stays shown meanwhile).
 - **exFAT and FAT on hard drives.** Common on USB drives. Folders there aren't measured and show
   what they do in the Size column: these formats don't tell where on the disk things are, so the drive would have to
   jump for every folder inside. With some older drivers, exFAT and NTFS look the same. Then NTFS is measured only if
   the system says that it is NTFS, which it normally does. On SSDs, memory cards and USB sticks they are measured.
-  On FAT, exFAT, and NTFS or exFAT disks using older user-space drivers, Linux can renumber a folder while it is
+  On FAT, exFAT, and disks using user-space drivers (such as older NTFS or exFAT drivers), Linux can renumber a folder while it is
   being read, so a folder swapped for another while it is being measured isn't caught until the next measurement. Some
   USB cases, and most virtual machines, make an SSD look like a hard drive. Then it is treated like one.
 - **Nautilus 50 and thousands of folders on a hard drive.** The first time, Nautilus counts the items in every folder for its
@@ -105,8 +105,9 @@ or unmounted Btrfs subvolumes are marked `≥`, without stopping the measured pa
   in the Size column. If the number of items in such a folder changes, it may take F5 to show here. That is on purpose, as one person's
   folder sizes would be work for a server that others need too. The same goes for folders that
   can have a server behind them without saying so: those made by mergerfs, overlay, or programs for
-  encrypted folders, even if that is your whole home folder. A disk image that a server provides as if it were a disk, as with iSCSI,
-  can't be told from a real one. A disk of your own that is mounted inside a folder on a server isn't measured
+  encrypted folders, even if that is your whole home folder. A disk image mounted as if it were a disk —
+  whether from a server, as with iSCSI, or from an image file stored on one — can't be told from a real one.
+  A disk of your own that is mounted inside a folder on a server isn't measured
   either, as the way to it leads through the server. If the whole system starts from a server, its local disks
   are still measured. If a network drive is connected right over a
   folder that is being measured, it may be asked about a few folders before measuring stops. If your home folder is on a server, so are the extension's own files.
@@ -117,16 +118,18 @@ or unmounted Btrfs subvolumes are marked `≥`, without stopping the measured pa
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
 - **Other disks.** Other local disks mounted inside a folder (such as another partition or a USB
-  drive), non-overlapping bind mounts from outside the folder, and separately mounted Btrfs parts
-  (subvolumes) that don't sit inside one another are each counted once; a folder or file mounted
-  back onto itself (for example to make it read-only) counts once where it sits. If a disk,
-  folder, or file is mounted a second time inside the same folder, or mounts overlap (including
-  a top-level Btrfs mount or a Btrfs subfolder bind-mounted elsewhere), the extra mount is
-  skipped and the folder is marked `≥` rather than counting it twice or risking a wrong size.
+  drive), non-overlapping bind mounts from outside the folder, Btrfs parts (subvolumes) mounted
+  separately or in their natural place inside a parent subvolume (such as `/.snapshots`), and
+  folders or files mounted back onto themselves (for example to make them read-only) are each
+  counted once. If a disk, folder, or file is mounted a second time inside the same folder, or
+  out-of-place mounts overlap (such as a top-level Btrfs mount or a Btrfs subfolder bind-mounted
+  elsewhere), the extra mount is skipped and the folder is marked `≥` rather than counting it
+  twice or risking a wrong size.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
-- **Unreadable folders.** Folders your account can't open — or that contain something it can't open — are marked `≥`,
-  and changes deeper inside such a folder show after a click. Rootless container tools such as Podman, Toolbox and Distrobox
+- **Unreadable folders.** Folders your account can't open — or that contain something it can't open — are marked `≥`.
+  Readable folders inside still update by themselves, while changes inside unreadable parts can't be watched
+  and show after a click. Rootless container tools such as Podman, Toolbox and Distrobox
   keep files under your home folder belonging to other user IDs, so your home folder usually shows
   `≥` if you use them.
 
@@ -274,8 +277,8 @@ but one with exFAT, which is left alone since 1.3.4.
   isn't even asked what it is.
 - **Disks inside a folder.** Hidden mounts covered by another mount are ignored by following the
   mount hierarchy, and the remaining mounts inside a folder are planned in one shallowest-first pass
-  (widest root first on ties). Separate local disks, disjoint bind mounts, non-overlapping Btrfs
-  subvolumes, and folders or files mounted back onto themselves are each counted once; any
+  (widest root first on ties). Separate local disks, disjoint bind mounts, non-overlapping or in-place
+  nested Btrfs subvolumes, and folders or files mounted back onto themselves are each counted once; any
   duplicate, overlapping, or unmeasured mount (other than system pseudo-filesystems such as
   `/proc` or empty `autofs` points, unless those have non-system mounts beneath them) marks the
   folder `≥`.
@@ -285,7 +288,7 @@ but one with exFAT, which is left alone since 1.3.4.
   older versions did, so the extension looks for that itself.
 - **Links.** A folder can be opened through a link that leads to a share, so links are
   followed first, one step at a time and never into a share. In Fedora's Atomic versions, such as
-  Silverblue, the system itself is an overlay called `composefs` (or `composefs` directly) and `/home` a link in it, so links there are
+  Silverblue, the root filesystem itself is an overlay called `composefs` (or `composefs` directly) at `/` and `/home` a link in it, so links there are
   followed too. Those in other overlays aren't, as they can be on a server.
 - **inotify directly.** With thousands of directories that needs less time and memory than
   Gio's monitors.

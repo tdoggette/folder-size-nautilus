@@ -4011,16 +4011,16 @@ def test_hidden_text_for_avoids_nested_mount_lstat_until_shown(extension, tmp_pa
             return real_lstat(path, *a, **kw)
 
         monkeypatch.setattr(os, "lstat", spy_lstat)
-        extension._text_for(file)
-        assert f"{folder}/a_copy" not in lstats
-
-        # Once shown again, _request upgrades exact total to >= without resting on stale exact size.
-        monkeypatch.setattr(FakeVisibility, "showing", True)
         entry.next_scan = time.monotonic() + 3600
-        extension._request(entry)
+        extension.update_file_info(file)
+        assert f"{folder}/a_copy" not in lstats
         assert entry.total == (1000, True)
         assert file.shown == "≥ 1.0 kB"
         assert entry.next_scan == 0
+
+        # Once shown again, _request starts the rescan.
+        monkeypatch.setattr(FakeVisibility, "showing", True)
+        extension._request(entry)
         assert run_until(lambda: idle(extension))
     finally:
         extension._mounts._source.close()
@@ -4042,7 +4042,7 @@ def test_duplicate_disk_mount_displays_partial_end_to_end(extension, tmp_path):
     extension._mounts._load()
     try:
         file = show(extension, folder)
-        assert run_until(lambda: idle(extension) and file.shown.startswith("≥ "))
+        assert run_until(lambda: idle(extension) and file.shown == "≥ 1.0 kB")
     finally:
         extension._mounts._source.close()
         extension._mounts._source = orig_source
@@ -4465,6 +4465,109 @@ def test_follow_renamed_skips_redundant_write_and_updates_last_result(extension,
     extension._follow_renamed(entry)
     assert writes == ["1.0 kB"]
     assert extension._last_result > 0
+
+
+def test_hidden_saved_exact_size_marks_partial_when_unmeasured_mount_inside(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "d"
+    sub = folder / "tmp"
+    make(folder / "a", 1000)
+    sub.mkdir(parents=True)
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 0:20 / {sub} rw - tmpfs tmpfs rw\n")
+    orig_source = extension._mounts._source
+    extension._mounts._source = open(mounts_file, "rb")
+    extension._mounts._load()
+    try:
+        extension._saved.set(str(folder), (1000, False))
+        # Existing ref ensures _set_files_text notifies it while skip=new_file avoids redundant write.
+        old_file = FakeFile(str(folder))
+        old_file.add_string_attribute(fs.ATTRIBUTE, "1.0 kB")
+        entry = extension._entries[str(folder)] = fs.Entry(str(folder), (1000, False))
+        entry.real = str(folder)
+        entry.add_file(old_file)
+        monkeypatch.setattr(extension._visibility, "showing_in", lambda _p: False)
+        new_file = FakeFile(str(folder))
+        extension.update_file_info(new_file)
+        assert new_file.shown == "≥ 1.0 kB"
+        assert entry.total == (1000, True)
+        assert old_file.shown == "≥ 1.0 kB"
+    finally:
+        extension._mounts._source.close()
+        extension._mounts._source = orig_source
+        extension._mounts._load()
+
+
+def test_deeper_readable_subfolders_stay_watched_past_cache_and_unreadable_dir(extension, tmp_path, monkeypatch):
+    # Case (a): extension cache folder at depth 1; Case (b): unreadable 0o000 dir at depth 1.
+    root = tmp_path / "home"
+    deep = root / "a" / "b" / "c"
+    make(deep / "f", 1000)
+    cache_dir = root / ".cache" / "folder-size-nautilus"
+    cache_dir.mkdir(parents=True)
+    locked = root / "lost+found"
+    locked.mkdir()
+    locked.chmod(0o000)
+    monkeypatch.setattr(extension._saved, "folder", frozenset([str(cache_dir)]))
+    try:
+        file = show(extension, root)
+        assert run_until(lambda: idle(extension) and file.shown == "≥ 1.0 kB")
+        entry = extension._entries[str(root)]
+        assert not entry.all_watched and not entry.covered
+        make(deep / "g", 1000)
+        assert run_until(lambda: idle(extension) and file.shown == "≥ 2.0 kB")
+    finally:
+        locked.chmod(0o700)
+
+
+def test_watch_level_stops_on_enospc_and_max_directories(extension, tmp_path, monkeypatch):
+    import ctypes
+    import errno
+    import types
+
+    folder = tmp_path / "d"
+    sub = folder / "sub"
+    sub2 = folder / "sub2"
+    sub.mkdir(parents=True)
+    sub2.mkdir(parents=True)
+    file = FakeFile(str(folder))
+    info = os.lstat(folder)
+    entry = fs.Entry(str(folder))
+    entry.real = str(folder)
+    entry.identity = (info.st_dev, info.st_ino)
+    entry.mounts = extension._mounts.around(str(folder))
+    entry.add_file(file)
+    extension._entries[str(folder)] = entry
+    monkeypatch.setattr(extension, "_showing", lambda _e: True)
+
+    # ENOSPC stops asking for deeper levels.
+    orig_add = extension._watches._libc.inotify_add_watch
+    def fail_enospc(_fd, _path, _mask):
+        ctypes.set_errno(errno.ENOSPC)
+        return -1
+    monkeypatch.setattr(extension._watches._libc, "inotify_add_watch", fail_enospc)
+    job = types.SimpleNamespace(
+        entries={0: entry}, watching={0}, watch_ok={0: True},
+        generations={0: entry.generation}, watches={0: set()}, first_level=set())
+    assert extension._watch_level(job, [(0, [os.fsencode(str(sub))])]) == b"\x00"
+    assert extension._watches.full is True
+    assert job.watch_ok[0] is False
+
+    # Exact fit at max_directories keeps watching and stays watch_ok; exceeding it stops.
+    monkeypatch.setattr(extension._watches._libc, "inotify_add_watch", orig_add)
+    extension._watches.full = False
+    extension._scanner.max_directories = 1
+    job2 = types.SimpleNamespace(
+        entries={0: entry}, watching={0}, watch_ok={0: True},
+        generations={0: entry.generation}, watches={0: set()}, first_level=set())
+    assert extension._watch_level(job2, [(0, [os.fsencode(str(sub))])]) == b"\x01"
+    assert extension._watches.full is False
+    assert job2.watch_ok[0] is True
+    assert extension._watch_level(job2, [(0, [os.fsencode(str(sub2))])]) == b"\x00"
+    assert extension._watches.full is True
+    assert job2.watch_ok[0] is False
+
 
 
 

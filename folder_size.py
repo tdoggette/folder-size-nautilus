@@ -52,7 +52,7 @@ class Walk:
         self.size = self.count = self.seconds = 0
         self.partial = False     # shown as ≥ (read error or unmounted subvolume/filesystem)
         self.read_error = False  # blocks watching from counting as complete
-        self.gone = False        # root disappeared before scandir
+        self.gone = False        # root disappeared or was replaced before scandir
         self.root = False        # True only for the starting directory walk
         self.watching = False    # ask Nautilus to watch upcoming levels before scanning
         self.links = {}          # (device, inode): size, of files with several names
@@ -513,7 +513,7 @@ ECHO_TIME = 3             # Nautilus reacts to a new result for up to this long
 
 PENDING, UNKNOWN, NOT_MEASURED = "…", "?", "—"
 
-# Real disks. One of these mounted inside a folder is added to its total.
+# Local disk filesystems. Mounted inside a folder, each unique non-scattered one is added to its total.
 DISK_FS = frozenset(
     "bcachefs btrfs exfat ext2 ext3 ext4 f2fs fuseblk hfsplus jfs msdos ntfs ntfs3 "
     "reiserfs vfat xfs zfs".split())
@@ -832,7 +832,7 @@ class Mounts:
     def _disk(self, fstype, _identity, device, source):
         if device not in self._disks:
             drives = self._drives_of(device, source)
-            name = (f"zfs:{source.partition('/')[0]}"
+            name = (f"zfs:{source.partition('/')[0].partition('@')[0]}"
                     if fstype == "zfs" and source else device)
             self._disks[device] = self._to_spare(drives) or (
                 name, fstype in DISK_FS and self._any_spins())
@@ -960,11 +960,11 @@ class Mounts:
         """(included, skipped_disks, unmeasured) reachable below path.
 
         Walks mounts shallowest-first (widest root first on ties) in one pass.
-        Separate disks, disjoint bind mounts, non-overlapping Btrfs subvolumes,
-        and in-place mounts are counted once. Scattered disks, duplicate or
-        overlapping mounts inside the same folder, unmeasured non-pseudo mounts,
-        and pseudo-filesystems with non-pseudo mounts underneath are skipped
-        and mark unmeasured=True."""
+        Separate disks, disjoint bind mounts, non-overlapping or in-place nested
+        Btrfs subvolumes, and in-place mounts are counted once. Scattered disks,
+        duplicate or out-of-place overlapping mounts inside the same folder,
+        unmeasured non-pseudo mounts, and pseudo-filesystems with non-pseudo
+        mounts underneath are skipped and mark unmeasured=True."""
         fs_P = None
         if mp_P is not None and own:
             rel_P = os.fsencode(path.rstrip("/")[len(mp_P.rstrip("/")):])
@@ -1087,6 +1087,8 @@ class SavedSizes:
     def _save(self):
         self._timer = 0
         self._soon = False
+        if not os.path.exists(__file__):
+            return GLib.SOURCE_REMOVE
         if self._writing:
             self._dirty = True
             return GLib.SOURCE_REMOVE
@@ -1180,8 +1182,9 @@ class Watches:
         self._owners = {}   # inotify's number: the entries it is for, usually one
         self._fd = -1
         self.limit = 0
+        self.full = False
         try:
-            self._libc = ctypes.CDLL(None)
+            self._libc = ctypes.CDLL(None, use_errno=True)
             self._libc.inotify_init1.argtypes = [ctypes.c_int]
             self._libc.inotify_init1.restype = ctypes.c_int
             self._libc.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
@@ -1212,20 +1215,26 @@ class Watches:
         False if any directory could not be watched (watch limit or vanished path)."""
         if not self.limit:
             return False
+        self.full = False
         complete = True
         for path in directories:
             if len(kept) >= max_dirs:
                 complete = False
+                self.full = True
                 break
             number = self._libc.inotify_add_watch(self._fd, os.fsencode(path), self.MASK)
             if number < 0:
-                complete = False   # gone, or out of watches: refreshing still works
+                complete = False   # gone, unreadable, or out of watches: refreshing still works
+                if ctypes.get_errno() == errno.ENOSPC:
+                    self.full = True
+                    break
                 continue
             if number in kept and entry in self._owners.get(number, ()):
                 continue
             if number not in self._owners and len(self._owners) >= self.limit:
                 self._libc.inotify_rm_watch(self._fd, number)
                 complete = False
+                self.full = True
                 break
             kept.add(number)
             entry.watches.add(number)
@@ -1427,8 +1436,13 @@ class Scanner:
         self._disks = {}
         self._starting = False
         self._looking = False
-        self._command = [GLib.find_program_in_path("python3") or "python3", "-I", "-S", "-c",
-                         HELPER, os.path.dirname(os.path.abspath(__file__))]
+        python = next(
+            (path for name in (f"python{sys.version_info[0]}.{sys.version_info[1]}", "python3")
+             if os.path.isfile(path := os.path.join(sys.base_prefix, "bin", name))
+             and os.access(path, os.X_OK)),
+            GLib.find_program_in_path("python3") or "python3")
+        self._command = [python, "-I", "-S", "-c", HELPER,
+                         os.path.dirname(os.path.abspath(__file__))]
         for name, *options in (
                 ("ionice", "-c", "idle"),   # leave the disk to other programs
                 ("setpriv", "--pdeathsig", "KILL")):   # end when Nautilus does, even if paused
@@ -1443,6 +1457,7 @@ class Scanner:
                 self._on_outdated(entry)
             return
         entry.busy = True
+        self._interrupted.pop(entry.path, None)
         entry.measured_at = 0
         name, _ = self._mounts.disk_to_spare(entry.real)
         self._disks.setdefault(name, Disk(name)).waiting[entry.path] = entry
@@ -1879,6 +1894,15 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if entry is not None:
             self._leave_alone(entry, drop_file=file)
 
+    def _mark_unmeasured(self, entry, real, skip=None):
+        if (entry.total and not entry.total[1]
+                and self._mounts.has_unmeasured_inside(real)):
+            entry.total = (entry.total[0], True)
+            entry.text = format_total(*entry.total)
+            entry.next_scan = 0
+            self._cancel_timer(entry)
+            self._set_files_text(entry, entry.text, skip=skip)
+
     def _text_for(self, file):
         path = file.get_location().get_path()
         if not path or path == "/" or file.get_uri_scheme() != "file":
@@ -1923,11 +1947,11 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 self._scanner.stop_entry(entry)
             self._reset(entry, clear_total=had_identity)
             entry.real, entry.identity = real, identity
-            if not entry.busy:
-                entry.mounts = self._mounts.around(real)
+            entry.mounts = self._mounts.around(real)
         entry.left_alone = False
         if entry.mounts is None and not entry.busy:
             entry.mounts = self._mounts.around(entry.real)
+        self._mark_unmeasured(entry, real, skip=file)
         entry.add_file(file)
         self._request(entry, changed=True)
         return entry.text or PENDING
@@ -2001,13 +2025,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if not entry.rest_checked:
             entry.rest_checked = True
             self._go_on_resting(entry)
-        if (entry.total and not entry.total[1]
-                and self._mounts.has_unmeasured_inside(real)):
-            entry.total = (entry.total[0], True)
-            entry.text = format_total(*entry.total)
-            entry.next_scan = 0
-            self._cancel_timer(entry)
-            self._set_files_text(entry, entry.text)
+        self._mark_unmeasured(entry, real)
         now = time.monotonic()
         if entry.next_scan <= now:
             if entry.identity is None:
@@ -2076,14 +2094,18 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 job.watch_ok[index] = False
             ok = self._watches.watch_more(
                 entry, others, job.watches[index], self._scanner.max_directories)
+            gone = False
             if first_level and not self._is_there(entry):
                 self._look_for_renamed()
+                gone = True
                 ok = False
                 job.watches[index].clear()
                 self._reset(entry, clear_identity=True)
                 entry.changed = True
             job.watch_ok[index] &= ok
-            replies.append(1 if job.watch_ok[index] else 0)
+            keep = (not gone and bool(self._watches.limit)
+                    and not getattr(self._watches, "full", False))
+            replies.append(1 if keep else 0)
         return bytes(replies)
 
     def _show_outdated(self, entry):
@@ -2192,6 +2214,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         entry.text = format_total(*entry.total) if entry.total else UNKNOWN
         self._follow_renamed(entry)
         if not entry.total:   # perhaps because of that
+            entry.identity = None
             self._look_for_renamed()
             self._unwatch(entry)
         if not entry.files():
@@ -2329,6 +2352,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     def _is_there(self, entry):
         """Whether the same local folder still has this path."""
+        if entry.identity is None:
+            return False
         if (self._mounts.locate(entry.path) != entry.real   # it may lead to a share now
                 or not self._mounts.is_local(entry.real)):
             return False
