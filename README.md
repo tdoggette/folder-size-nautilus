@@ -118,7 +118,7 @@ are marked `≥`, without stopping the measured parts from updating by themselve
   folder, only one is counted (the wider mount if one contains the other). Separate bind mounts of different folders from the same
   disk, and separate partitions of the same physical disk, are each counted. A folder that
   shows up in a second place on its own disk, by way of a bind mount, counts in both, as with
-  `du`. On Btrfs, two mounts of the same subvolume count once, while different subvolumes
+  `du`, unless nested inside itself (in which case it is skipped, and folders between the two are marked `≥`). On Btrfs, two mounts of the same subvolume count once, while different subvolumes
   (such as snapshots) and bind-mounted subfolders inside a subvolume are each counted when mounted separately.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
@@ -135,7 +135,7 @@ following its own instructions, on 30 December 2026.
 
 | | In short | Good if you want |
 |---|---|---|
-| **This one** (1.3.9; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
+| **This one** (1.3.10; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
 | [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus) (1.2.0) | A column with a lot around it: packages, automatic updates, settings, measuring ahead of time, KDE | an installation without a terminal, updates with the system's, or sizes ready before you look |
 | [nautilus-foldersize](https://github.com/kodejeet/nautilus-foldersize) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection, in grid view too |
 | [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) (1.1.0) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and a quick figure: it stops counting after 2 seconds, and the menu gives the exact size |

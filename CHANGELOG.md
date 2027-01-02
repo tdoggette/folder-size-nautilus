@@ -4,6 +4,31 @@ What changed for people who use this. The newest version is first. To update, ru
 [install command](README.md#install) again. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.3.10 (2027-01-01)
+
+### Fixed
+- Folders containing two mounts of the same disk no longer hide unmeasured mounts or a different disk mounted inside
+  the second one without marking the total `≥`.
+- A disk or Btrfs subvolume mounted inside itself is now skipped so it is counted once instead of being entered
+  repeatedly, and folders between the two are marked `≥`. Different Btrfs subvolumes (such as a top-level pool or
+  `.snapshots`) and broader mounts of the same disk are no longer mistaken for self-mounts.
+- Hard-drive folders that are still resting after a Nautilus restart now notice disks, partitions on the same drive,
+  or network shares mounted or unmounted inside them, before or after opening, instead of keeping an exact-looking
+  size for up to an hour. Folders that were resting under an older version are measured once more after updating.
+- A subfolder swapped for another folder on the same disk while being measured is no longer entered by mistake, except
+  on FAT, exFAT, and FUSE disks whose folder numbers can change.
+- In Nautilus 50, a renamed folder keeps showing its previous size instead of flashing back to `…` while it is
+  measured again.
+- Live updates for unrelated folders are no longer needlessly dropped while another folder is being refreshed near the
+  watch limit, without slowing Nautilus down when many folders overlap.
+- A folder replaced by a regular file or unmeasured mount is no longer queued again when a scan stops or before
+  Nautilus refreshes the row.
+- Links with a trailing slash are resolved properly, and repeated failures to start the helper no longer hit Python's
+  recursion limit inside Nautilus.
+
+### Changed
+- Uses less memory and does less work when measuring large folders and checking the mount table.
+
 ## 1.3.9 (2027-01-01)
 
 ### Fixed

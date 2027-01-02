@@ -527,7 +527,7 @@ def test_walk_does_not_follow_symlink_replaced_after_lstat(tmp_path, monkeypatch
 
     monkeypatch.setattr(os, "lstat", fake_lstat)
     info = real_lstat(root)
-    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], [str(root)])
+    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
     walk.root = True
     walk.limit = 100
     walk.go(100)
@@ -551,7 +551,7 @@ def test_walk_does_not_follow_symlink_replaced_after_lstat(tmp_path, monkeypatch
 
     monkeypatch.setattr(os, "scandir", swap_after_scandir)
     dinfo = real_lstat(real_dir)
-    walk_swap = fs.Walk([(dinfo.st_ino, str(real_dir), dinfo.st_dev)], [str(real_dir)])
+    walk_swap = fs.Walk([(dinfo.st_ino, str(real_dir), dinfo.st_dev)], 1)
     walk_swap.root = True
     walk_swap.limit = 100
     walk_swap.go(100)
@@ -561,7 +561,7 @@ def test_walk_does_not_follow_symlink_replaced_after_lstat(tmp_path, monkeypatch
     # Root itself replaced by symlink.
     root_link = tmp_path / "root_link"
     root_link.symlink_to(outside)
-    walk_root = fs.Walk([(info.st_ino, str(root_link), info.st_dev)], [str(root_link)])
+    walk_root = fs.Walk([(info.st_ino, str(root_link), info.st_dev)], 1)
     walk_root.root = True
     walk_root.go(100)
     assert walk_root.gone is True and walk_root.size == 0
@@ -668,7 +668,7 @@ def test_disjoint_bind_mounts_and_regular_file_bind_mounts(tmp_path, monkeypatch
 def test_team_finish_survives_dead_worker_eof(tmp_path, monkeypatch):
     import io
 
-    walk = fs.Walk([(1, str(tmp_path), 1)], [str(tmp_path)])
+    walk = fs.Walk([(1, str(tmp_path), 1)], 1)
     team = fs.Team(2)
     r_fd, w_fd = os.pipe()
     os.close(w_fd)   # immediate EOF
@@ -687,7 +687,7 @@ def test_team_finish_survives_dead_worker_eof(tmp_path, monkeypatch):
 
 
 def test_team_finish_survives_dead_worker_broken_pipe(tmp_path, monkeypatch):
-    walk = fs.Walk([(1, str(tmp_path), 1)], [str(tmp_path)])
+    walk = fs.Walk([(1, str(tmp_path), 1)], 1)
     team = fs.Team(2)
     sr_fd, sw_fd = os.pipe()
     os.close(sr_fd)   # real broken pipe on flush and close
@@ -714,19 +714,19 @@ def test_walk_closes_fds_and_checks_root_device(tmp_path):
         (d / "f").write_bytes(b"x")
     before = len(os.listdir("/proc/self/fd"))
     info = os.lstat(root)
-    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], [str(root)])
+    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
     walk.root = True
     walk.go(1000)
     after = len(os.listdir("/proc/self/fd"))
     assert after - before < 10
     assert walk.size == 60
 
-    bad = fs.Walk([(info.st_ino, str(root), info.st_dev + 1)], [str(root)])
+    bad = fs.Walk([(info.st_ino, str(root), info.st_dev + 1)], 1)
     bad.root = True
     bad.go(10)
     assert bad.gone is True and bad.result() is None
 
-    bad_ino = fs.Walk([(info.st_ino + 1, str(root), info.st_dev)], [str(root)])
+    bad_ino = fs.Walk([(info.st_ino + 1, str(root), info.st_dev)], 1)
     bad_ino.root = True
     bad_ino.go(10)
     assert bad_ino.gone is True and bad_ino.result() is None
@@ -808,3 +808,289 @@ def test_mounts_load_without_root_entry_does_not_crash(tmp_path):
     mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
     assert "/mnt/data" in mounts._table
 
+
+def test_sibling_duplicate_mount_does_not_hide_unmeasured_or_unique_disk(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    # Layout 1: unique disk 8:4 mounted only under sibling duplicate /d/second.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /d/first rw - ext4 /dev/sdb1 rw\n"
+        "3 1 8:2 / /d/second rw - ext4 /dev/sdb1 rw\n"
+        "4 3 8:4 / /d/second/usb rw - ext4 /dev/sdd1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.disks_inside("/d") == ["/d/first"]
+    assert mounts.duplicate_disks_inside("/d") == ["/d/second"]
+    assert mounts.has_unmeasured_inside("/d") is True
+
+    # Layout 2: nfs4 share mounted only under sibling duplicate /d/second.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /d/first rw - ext4 /dev/sdb1 rw\n"
+        "3 1 8:2 / /d/second rw - ext4 /dev/sdb1 rw\n"
+        "4 3 0:50 / /d/second/nas rw - nfs4 srv:/exp rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside("/d") is True
+
+    # Layout 3: pseudo-fs proc under sibling duplicate /d/second does not flag unmeasured.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /d/first rw - ext4 /dev/sdb1 rw\n"
+        "3 1 8:2 / /d/second rw - ext4 /dev/sdb1 rw\n"
+        "4 3 0:20 / /d/second/proc rw - proc proc rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside("/d") is False
+
+    # Layout 4: disk 8:4 mounted under both /d/second and /d/first is already covered.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /d/first rw - ext4 /dev/sdb1 rw\n"
+        "3 2 8:4 / /d/first/usb rw - ext4 /dev/sdd1 rw\n"
+        "4 1 8:2 / /d/second rw - ext4 /dev/sdb1 rw\n"
+        "5 4 8:4 / /d/second/usb rw - ext4 /dev/sdd1 rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside("/d") is False
+
+
+def test_self_nested_same_device_mounts_and_inplace_bind_mounts(tmp_path):
+    (tmp_path / "block").mkdir()
+    inplace = tmp_path / "srv/app"
+    inplace.mkdir(parents=True)
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 / /mnt/root rw - ext4 /dev/sda1 rw\n"
+        f"3 1 8:1 {inplace} {inplace} rw - ext4 /dev/sda1 rw\n"
+        "4 1 0:60 /@data /data rw - btrfs /dev/sdc rw\n"
+        "5 4 0:60 /@data /data/same rw - btrfs /dev/sdc rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.self_mounts_inside("/data") == ["/data/same"]
+    self_root = mounts.self_mounts_inside("/")
+    assert "/mnt/root" in self_root
+    assert str(inplace) not in self_root
+
+
+def test_walk_catches_non_root_inode_mismatch(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    a = root / "a"
+    moved_a = tmp_path / "moved_a"
+    outside = tmp_path / "outside"
+    (a / "b").mkdir(parents=True)
+    (a / "b/file").write_bytes(b"x" * 10)
+    (outside / "b").mkdir(parents=True)
+    (outside / "b/big").write_bytes(b"y" * 10_000)
+
+    real_open = os.open
+
+    def swap_dir_before_open(path, flags, *args, **kwargs):
+        if os.fspath(path) == str(a) and a.exists() and not moved_a.exists():
+            a.rename(moved_a)
+            outside.rename(a)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_dir_before_open)
+    info = os.lstat(root)
+    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
+    walk.root = True
+    walk.go(100)
+    assert walk.size == 0
+    assert walk.partial is True
+    assert walk.read_error is True
+
+
+def test_mounts_real_resolves_symlink_with_trailing_slash(mounts, monkeypatch):
+    links = {"/home/me/link": "/data/photos"}
+
+    def readlink(path):
+        if path not in links:
+            raise OSError
+        return links[path]
+
+    monkeypatch.setattr(os, "readlink", readlink)
+    assert mounts.real("/home/me/link/") == "/data/photos"
+
+
+def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+
+    # Btrfs Fedora/Arch layout: subvol=@ at / and subvolid=5 at /mnt/pool.
+    mounts_file.write_text(
+        "1 0 0:30 /@ / rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:30 / /mnt/pool rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.self_mounts_inside("/") == []
+    assert "/mnt/pool" in mounts.disks_inside("/")
+    assert mounts.disks_inside("/mnt") == ["/mnt/pool"]
+
+    # OpenSUSE Btrfs layout: /@/.snapshots/1/snapshot at / and /@/.snapshots at /.snapshots.
+    mounts_file.write_text(
+        "1 0 0:30 /@/.snapshots/1/snapshot / rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:30 /@/.snapshots /.snapshots rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts._load()
+    assert mounts.self_mounts_inside("/") == []
+    assert "/.snapshots" in mounts.disks_inside("/")
+
+    # Non-Btrfs broader mount: /home is /home and /home/me/disk-root is /.
+    mounts_file.write_text(
+        "1 0 8:1 /home /home rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 / /home/me/disk-root rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.self_mounts_inside("/home") == []
+    assert mounts.disks_inside("/home") == ["/home/me/disk-root"]
+
+    # Intermediate folder viewing self-mount marks >=.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 / /mnt/root rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.self_mounts_inside("/") == ["/mnt/root"]
+    assert mounts.has_unmeasured_inside("/") is False
+    assert mounts.self_mounts_inside("/mnt") == ["/mnt/root"]
+    assert mounts.has_unmeasured_inside("/mnt") is True
+
+    # Btrfs same subvolume mounted under a subfolder marks intermediate folder >=.
+    mounts_file.write_text(
+        "1 0 0:60 /@data /data rw - btrfs /dev/sdc rw\n"
+        "2 1 0:60 /@data /data/sub/same rw - btrfs /dev/sdc rw\n"
+    )
+    mounts._load()
+    assert mounts.self_mounts_inside("/data") == ["/data/sub/same"]
+    assert mounts.has_unmeasured_inside("/data") is False
+    assert mounts.has_unmeasured_inside("/data/sub") is True
+
+    # Bind mount of outside dir inside a self-mount marks >=.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 /d /d/a rw - ext4 /dev/sda1 rw\n"
+        "3 2 8:1 /other /d/a/b rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside("/d") is True
+
+
+def test_walk_allows_non_root_inode_change_when_inodes_unstable(mounts, tmp_path, monkeypatch):
+    assert mounts.has_stable_inodes("/home/me/My Disk") is False
+    assert mounts.has_stable_inodes("/etc") is True
+
+    root = tmp_path / "root"
+    sub = root / "a"
+    sub.mkdir(parents=True)
+    (sub / "file").write_bytes(b"z" * 100)
+    real_fstat = os.fstat
+    sub_info = os.lstat(sub)
+
+    def fake_fstat(fd):
+        info = real_fstat(fd)
+        if info.st_ino == sub_info.st_ino and info.st_dev == sub_info.st_dev:
+            return os.stat_result((
+                info.st_mode,
+                info.st_ino + 999,
+                info.st_dev,
+                info.st_nlink,
+                info.st_uid,
+                info.st_gid,
+                info.st_size,
+                info.st_atime,
+                info.st_mtime,
+                info.st_ctime,
+            ))
+        return info
+
+    monkeypatch.setattr(os, "fstat", fake_fstat)
+    monkeypatch.setattr(fs.Walk, "stable_inodes", False, raising=False)
+    info = os.lstat(root)
+    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
+    walk.root = True
+    walk.go(100)
+    assert walk.size == 100
+    assert walk.partial is False
+    assert walk.read_error is False
+
+
+def test_bind_mount_of_own_disk_inside_other_disk(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+
+    # Non-overlapping bind mount of /home inside /mnt/usb viewed from /mnt.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /mnt/usb rw - ext4 /dev/sdb1 rw\n"
+        "3 2 8:1 /home /mnt/usb/home rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.disks_inside("/mnt") == ["/mnt/usb", "/mnt/usb/home"]
+    assert mounts.has_unmeasured_inside("/mnt") is False
+    assert mounts.disks_inside("/") == ["/mnt/usb"]
+    assert mounts.duplicate_disks_inside("/") == ["/mnt/usb/home"]
+    assert mounts.has_unmeasured_inside("/") is False
+
+    # Ancestor of /mnt mounted inside another disk under /mnt.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /mnt/usb rw - ext4 /dev/sdb1 rw\n"
+        "3 2 8:1 / /mnt/usb/root rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/mnt") == ["/mnt/usb"]
+    assert "/mnt/usb/root" in mounts.duplicate_disks_inside("/mnt")
+    assert mounts.has_unmeasured_inside("/mnt") is True
+    assert mounts.has_unmeasured_inside("/") is False
+
+    # Descendant of /mnt mounted inside another disk under /mnt.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /mnt/usb rw - ext4 /dev/sdb1 rw\n"
+        "3 2 8:1 /mnt/sub /mnt/usb/sub rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/mnt") == ["/mnt/usb"]
+    assert mounts.duplicate_disks_inside("/mnt") == ["/mnt/usb/sub"]
+    assert mounts.has_unmeasured_inside("/mnt") is False
+
+    # Btrfs ancestor subvolume mounted inside another disk under /data/sub.
+    mounts_file.write_text(
+        "1 0 0:60 /@data /data rw - btrfs /dev/sdc rw\n"
+        "2 1 8:2 / /data/sub/usb rw - ext4 /dev/sdb1 rw\n"
+        "3 2 0:60 /@data /data/sub/usb/data rw - btrfs /dev/sdc rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/data/sub") == ["/data/sub/usb"]
+    assert mounts.has_unmeasured_inside("/data/sub") is True
+    assert mounts.has_unmeasured_inside("/data") is False
+
+
+def test_chained_inplace_bind_mount_does_not_hide_self_mount(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 /d/a /d/a rw - ext4 /dev/sda1 rw\n"
+        "3 2 8:1 /d /d/a/b rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.self_mounts_inside("/d") == ["/d/a/b"]
+    assert mounts.has_unmeasured_inside("/d") is False
+    assert mounts.self_mounts_inside("/d/a") == ["/d/a/b"]
+    assert mounts.has_unmeasured_inside("/d/a") is True
+    assert mounts.self_mounts_inside("/") == ["/d/a/b"]
+    assert mounts.has_unmeasured_inside("/") is False
+
+    # Non-in-place bind mount /x = /d/a should not walk past /x as an in-place mount of /.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:1 /d/a /x rw - ext4 /dev/sda1 rw\n"
+        "3 2 8:1 /d /x/b rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.self_mounts_inside("/") == []
+    assert mounts.self_mounts_inside("/x") == []

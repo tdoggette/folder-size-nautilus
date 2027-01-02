@@ -216,3 +216,18 @@ def test_install_case_insensitive_column_and_signal_cleanup(home):
     proc.wait(timeout=5)
     assert list(ext_dir.glob(".folder_size.*")) == []
 
+
+def test_local_install_does_not_create_checksum_temp_file(home):
+    log = home / "mktemp.log"
+    (home / "bin/mktemp").write_text(f'#!/bin/sh\necho "$1" >> "{log}"\nexec /bin/mktemp "$@"\n')
+    (home / "bin/mktemp").chmod(0o755)
+    ext_src = home / "src"
+    ext_src.mkdir()
+    script_copy = ext_src / "install.sh"
+    script_copy.write_text(open(f"{REPOSITORY}/install.sh", encoding="utf-8").read())
+    (ext_src / "folder_size.py").write_text(open(f"{REPOSITORY}/folder_size.py", encoding="utf-8").read())
+    env = {"HOME": str(home), "PATH": f"{home}/bin:{os.environ['PATH']}"}
+    result = subprocess.run(["sh", str(script_copy)], env=env, cwd=home,
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0
+    assert "folder_size_sha" not in log.read_text()

@@ -121,18 +121,20 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 new=$(mktemp "$folder/.folder_size.XXXXXX")
-checksum=$(mktemp "$folder/.folder_size_sha.XXXXXX")
 local=$(dirname -- "$0")/folder_size.py
 # When this is piped into sh, whatever is in the current folder has nothing to do with it.
 if [ "$(basename -- "$0")" = install.sh ] && [ -f "$local" ]; then
     cp -- "$local" "$new"
 else
     download "$url" "$new" || fail "download failed"
-    if command -v sha256sum >/dev/null && download "$url.sha256" "$checksum" 2>/dev/null; then
-        expected=$(awk 'NR == 1 { sub(/\r$/, ""); print $1 }' "$checksum")
-        actual=$(sha256sum "$new" | awk '{ print $1 }')
-        if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
-            fail "the download checksum didn't match"
+    if command -v sha256sum >/dev/null; then
+        checksum=$(mktemp "$folder/.folder_size_sha.XXXXXX")
+        if download "$url.sha256" "$checksum" 2>/dev/null; then
+            expected=$(awk 'NR == 1 { sub(/\r$/, ""); print $1 }' "$checksum")
+            actual=$(sha256sum "$new" | awk '{ print $1 }')
+            if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+                fail "the download checksum didn't match"
+            fi
         fi
     fi
 fi
