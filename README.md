@@ -218,10 +218,10 @@ Working on [show-folder-size-nautilus](https://github.com/doggylover314/show-fol
   counted once. Left out and marked `≥`: CDs, DVDs and images of them (ISO and UDF), SquashFS and
   EROFS images (such as snaps), memory-backed folders (`tmpfs`, `ramfs`), network shares, exFAT
   and FAT hard drives, local disks mounted inside an unmeasured or system folder (such as `tmpfs`,
-  `autofs` or `/dev`), duplicate or out-of-place overlapping mounts (such as a top-level Btrfs
-  mount or a Btrfs subfolder bind-mounted elsewhere), and unmounted Btrfs subvolumes (such as
-  snapshots). Empty system folders such as `/proc`, `/dev` or `autofs` with nothing else mounted
-  inside them don't trigger `≥`.
+  `autofs` or `/dev`), duplicate or out-of-place overlapping mounts (such as an overlapping
+  top-level Btrfs mount, a broader mount of the same disk, or a Btrfs subfolder bind-mounted
+  elsewhere), and unmounted Btrfs subvolumes (such as snapshots). System folders such as `/proc`,
+  `/dev` or `autofs` with no non-system folders mounted inside them don't trigger `≥`.
 
 ### Live updates and permissions
 
@@ -271,8 +271,10 @@ but one with exFAT, which is left alone since 1.3.4.
 - **Hard drives before speed.** Helpers use idle I/O priority (`ionice`), so a continuous backup
   takes the disk first rather than losing half its speed to seeks. Hard drives run one process at
   a time (newer requests pause older ones) and rest for 50 times the scan time, up to an hour.
-  Failed scans, and hard-drive scans stopped by non-disk mount churn inside a `≥` folder, rest in
-  memory without saving stale sizes; interrupted hidden scans don't rest. Rests outlive Nautilus
+  Failed scans rest in memory without saving stale sizes. On a hard drive, folders whose size is
+  or becomes `≥` keep resting across non-disk mount changes inside them (using work time if an
+  in-flight helper finishes first, or elapsed time if stopped early); interrupted hidden scans
+  don't rest. Rests outlive Nautilus
   via `boot_id` and `diskseq` (resetting if a drive is unplugged or the computer reboots), and a
   1 s check stops helpers nobody is waiting for.
 - **No exFAT or FAT on hard drives.** Linux synthesises inode numbers there, so ordering by inode

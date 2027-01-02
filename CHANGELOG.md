@@ -11,7 +11,7 @@ What changed for people who use this. The newest version is first. To update, ru
   Btrfs parts (subvolumes) mounted separately or in their natural place inside a parent subvolume (such as
   `/.snapshots`), and folders or files mounted back onto themselves are each counted once. Any duplicate
   or out-of-place overlapping mount inside the same folder — including a bind mount of a folder or file already
-  inside it, a top-level Btrfs mount, or a broader mount of the same disk — is now skipped and marks the folder
+  inside it, an overlapping top-level Btrfs mount, or a broader mount of the same disk — is now skipped and marks the folder
   `≥` rather than counting it twice or risking a wrong size. Hard-drive folders that were resting under an older
   version are measured once more after updating.
 - On systems with a hard drive, separate datasets of the same ZFS pool now take turns one at a time instead of being
@@ -38,8 +38,8 @@ What changed for people who use this. The newest version is first. To update, ru
   the old exact size or staying stuck on `…`.
 - A failed measurement no longer saves an old size or long rest to disk, and resetting a folder's rest no longer
   leaves an older wait timer behind.
-- Stopping or discarding a measurement after a mount change no longer skips later mount changes, leaves a stale
-  exact size shown, or ignores hard-drive rest.
+- When a mount changes during measuring, later mount changes are still noticed, old exact sizes aren't left showing,
+  and hard-drive rest times are still respected.
 - After an update, before you restart Nautilus, the running extension no longer keeps checking in the background
   for folders that aren't open, and a renamed folder in Nautilus 50 and later no longer flashes `?` while waiting
   for Nautilus to update its path.

@@ -237,8 +237,11 @@ def test_has_bindings_checks_nautilus_4_extension_dir(home):
     ext_dir = home / "custom-nautilus-ext"
     ext_dir.mkdir()
     (ext_dir / "libnautilus-python.so").touch()
+    fake_root = home / "fake_root"
+    fake_root.mkdir()
     body = open(f"{REPOSITORY}/install.sh", encoding="utf-8").read().split(
         "has_bindings() {")[1].split("\n}\n")[0]
+    body = body.replace("/usr/", f"{fake_root}/usr/").replace("/run/", f"{fake_root}/run/")
     found = subprocess.run(
         ["sh", "-c", "has_bindings() {" + body + "\n}\nhas_bindings\n"],
         env={"HOME": str(home), "NAUTILUS_4_EXTENSION_DIR": str(ext_dir)},
@@ -248,5 +251,5 @@ def test_has_bindings_checks_nautilus_4_extension_dir(home):
         ["sh", "-c", "has_bindings() {" + body + "\n}\nhas_bindings\n"],
         env={"HOME": str(home), "NAUTILUS_4_EXTENSION_DIR": str(home / "empty")},
         capture_output=True, text=True, check=False)
-    assert missing.returncode != 0 or os.path.exists("/usr/lib/x86_64-linux-gnu/nautilus/extensions-4/libnautilus-python.so")
+    assert missing.returncode != 0
 

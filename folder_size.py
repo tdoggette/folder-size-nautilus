@@ -109,7 +109,9 @@ class Walk:
             self.count += len(items)
             prefix = path if path.endswith("/") else path + "/"
             size = 0
-            for item in items:
+            for i, item in enumerate(items):
+                if i and not (i & 1023) and os.getppid() != self.parent:
+                    os._exit(1)
                 child = prefix + item.name
                 if self.skip and child in self.skip:
                     continue
@@ -130,7 +132,7 @@ class Walk:
                         self.found.append((info.st_ino, child, info.st_dev))
                         self.directories += 1
                     else:
-                        self.partial = True   # unmounted Btrfs subvolume or other hidden filesystem
+                        self.partial = True   # unmounted Btrfs subvolume or other unincluded mount
             self.size += size
         finally:
             os.close(fd)
@@ -1035,7 +1037,7 @@ class SavedSizes:
     """The last known sizes, so that a folder seen before shows one at once.
 
     For a folder on a spinning disk also until when it rests, as Nautilus ends when its last
-    window is closed: (seconds since the computer started, which folder that was)."""
+    window is closed: (seconds since the computer started, disk, identity and mount state)."""
 
     def __init__(self, path=None):
         self._path = path or os.path.join(
@@ -1124,7 +1126,7 @@ class Entry:
         self.path = path
         self.parent = "" if path == "/" else os.path.dirname(path)
         self.shown_in = None   # the open folder it was last seen in, if it was expanded there
-        self.real = path       # the same, but not through links
+        self.real = path       # path, but not through links
         self.identity = None   # its device and inode number
         self.total = total     # the last result: (size, partial), or None
         self.text = format_total(*total) if total else None
@@ -1212,7 +1214,7 @@ class Watches:
 
     def watch_more(self, entry, directories, kept, max_dirs):
         """Add watches for directories into kept.
-        False if any directory could not be watched (watch limit or vanished path)."""
+        False if any directory could not be watched (watch limit, unreadable, or vanished path)."""
         if not self.limit:
             return False
         self.full = False
@@ -1513,7 +1515,7 @@ class Scanner:
                     self._request(entry)
                     if not (entry.busy or entry.timer or entry.left_alone):
                         continue   # it is only the open folder now
-                del self._interrupted[path]
+                self._interrupted.pop(path, None)
         self._return_looks -= 1
         if self._return_looks <= 0 or not any(map(self._has_files, self._interrupted.values())):
             self._interrupted.clear()   # the window may be closed
@@ -1949,8 +1951,6 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             entry.real, entry.identity = real, identity
             entry.mounts = self._mounts.around(real)
         entry.left_alone = False
-        if entry.mounts is None and not entry.busy:
-            entry.mounts = self._mounts.around(entry.real)
         self._mark_unmeasured(entry, real, skip=file)
         entry.add_file(file)
         self._request(entry, changed=True)
@@ -2033,7 +2033,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                     info = os.lstat(real)
                 except FileNotFoundError:
                     self._look_for_renamed()
-                    if not entry.left_alone:
+                    if repointed or not entry.left_alone:
+                        entry.left_alone = False
                         for file in entry.files():
                             if repointed or file.get_string_attribute(ATTRIBUTE) == PENDING:
                                 file.add_string_attribute(ATTRIBUTE, UNKNOWN)
@@ -2046,7 +2047,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                         self._leave_alone(entry, invalidate=(not entry.left_alone or repointed))
                         return
                     entry.identity = (info.st_dev, info.st_ino)
-            if repointed and not entry.left_alone:
+            if repointed:
                 self._set_files_text(entry, PENDING)
             entry.changed = entry.left_alone = False
             self._cancel_timer(entry)
@@ -2103,8 +2104,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 self._reset(entry, clear_identity=True)
                 entry.changed = True
             job.watch_ok[index] &= ok
-            keep = (not gone and bool(self._watches.limit)
-                    and not getattr(self._watches, "full", False))
+            keep = not gone and bool(self._watches.limit) and not self._watches.full
             replies.append(1 if keep else 0)
         return bytes(replies)
 
@@ -2324,7 +2324,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                     self._cancel_timer(entry)
 
     def _follow_renamed(self, entry):
-        """Nautilus 50 doesn't call update_file_info for a file that was renamed."""
+        """Nautilus 50 and later don't call update_file_info for a file that was renamed."""
         for file in entry.renamed_files():
             now = self._entries.get(file.get_location().get_path())
             if now and file in now.files():   # an older Nautilus, which did tell

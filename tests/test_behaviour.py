@@ -4481,13 +4481,19 @@ def test_hidden_saved_exact_size_marks_partial_when_unmeasured_mount_inside(exte
     extension._mounts._load()
     try:
         extension._saved.set(str(folder), (1000, False))
-        # Existing ref ensures _set_files_text notifies it while skip=new_file avoids redundant write.
+        monkeypatch.setattr(extension._visibility, "showing_in", lambda _p: False)
+        # Cold-load path: entry is not yet cached in _entries.
+        cold_file = FakeFile(str(folder))
+        extension.update_file_info(cold_file)
+        assert cold_file.shown == "≥ 1.0 kB"
+        assert extension._entries[str(folder)].total == (1000, True)
+
+        # Cached path: existing ref is notified when a new hidden file triggers the upgrade.
         old_file = FakeFile(str(folder))
         old_file.add_string_attribute(fs.ATTRIBUTE, "1.0 kB")
         entry = extension._entries[str(folder)] = fs.Entry(str(folder), (1000, False))
         entry.real = str(folder)
         entry.add_file(old_file)
-        monkeypatch.setattr(extension._visibility, "showing_in", lambda _p: False)
         new_file = FakeFile(str(folder))
         extension.update_file_info(new_file)
         assert new_file.shown == "≥ 1.0 kB"
@@ -4499,17 +4505,31 @@ def test_hidden_saved_exact_size_marks_partial_when_unmeasured_mount_inside(exte
         extension._mounts._load()
 
 
-def test_deeper_readable_subfolders_stay_watched_past_cache_and_unreadable_dir(extension, tmp_path, monkeypatch):
-    # Case (a): extension cache folder at depth 1; Case (b): unreadable 0o000 dir at depth 1.
+def test_deeper_readable_subfolders_stay_watched_past_cache_dir(extension, tmp_path, monkeypatch):
+    # Extension cache folder sits at depth 2; deeper readable folders must still update live.
     root = tmp_path / "home"
     deep = root / "a" / "b" / "c"
     make(deep / "f", 1000)
     cache_dir = root / ".cache" / "folder-size-nautilus"
     cache_dir.mkdir(parents=True)
+    monkeypatch.setattr(extension._saved, "folder", frozenset([str(cache_dir)]))
+    file = show(extension, root)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[str(root)]
+    assert not entry.all_watched and not entry.covered
+    make(deep / "g", 1000)
+    assert run_until(lambda: idle(extension) and file.shown == "2.0 kB")
+
+
+def test_deeper_readable_subfolders_stay_watched_past_unreadable_dir(extension, tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("root can read chmod 000 directories")
+    root = tmp_path / "home"
+    deep = root / "a" / "b" / "c"
+    make(deep / "f", 1000)
     locked = root / "lost+found"
     locked.mkdir()
     locked.chmod(0o000)
-    monkeypatch.setattr(extension._saved, "folder", frozenset([str(cache_dir)]))
     try:
         file = show(extension, root)
         assert run_until(lambda: idle(extension) and file.shown == "≥ 1.0 kB")
@@ -4519,6 +4539,103 @@ def test_deeper_readable_subfolders_stay_watched_past_cache_and_unreadable_dir(e
         assert run_until(lambda: idle(extension) and file.shown == "≥ 2.0 kB")
     finally:
         locked.chmod(0o700)
+
+
+def test_scanner_go_on_does_not_kill_watchdog(extension, tmp_path, monkeypatch):
+    import types
+
+    d1, d2 = tmp_path / "d1", tmp_path / "d2"
+    make(d1 / "a", 1000)
+    make(d2 / "b", 2000)
+    f1 = show(extension, d1)
+    assert run_until(lambda: idle(extension) and f1.shown == "1.0 kB")
+    e1 = extension._entries[str(d1)]
+    e1.next_scan = 0
+    e1.covered = False
+    e1.busy = False
+
+    # Simulate an active job on d2 while d1 is resumed by _go_on.
+    stopped = []
+    active_job = types.SimpleNamespace(
+        entries={0: e1}, stopped=False, paused=False, hidden_looks=0,
+        pause=lambda: setattr(active_job, "paused", True),
+        resume=lambda: setattr(active_job, "paused", False),
+        stop=lambda: (stopped.append(True), setattr(active_job, "stopped", True)))
+    jobs = extension._scanner._disks.setdefault("disk", fs.Disk("disk")).jobs
+    jobs.append(active_job)
+    try:
+        extension._scanner._interrupted[e1.path] = e1
+        extension._scanner._return_looks = 2
+        monkeypatch.setattr(extension._scanner, "_wanted", lambda _e: False)
+
+        # Must not raise KeyError (which would kill _look while leaving _looking=True).
+        assert extension._scanner._look() is True
+        assert e1.busy is True
+        assert e1.path not in extension._scanner._interrupted
+        assert extension._scanner._looking is True
+
+        # Subsequent watchdog ticks must still stop the hidden active job.
+        active_job.hidden_looks = fs.HIDDEN_LOOKS
+        extension._scanner._look()
+        assert stopped == [True]
+    finally:
+        if active_job in jobs:
+            jobs.remove(active_job)
+    assert run_until(lambda: idle(extension))
+
+
+def test_repointing_symlink_out_of_left_alone_updates_display(extension, tmp_path, monkeypatch):
+    outside = tmp_path / "outside"
+    local_empty = tmp_path / "local_empty"
+    local_full = tmp_path / "local_full"
+    outside.mkdir()
+    local_empty.mkdir()
+    make(local_full / "sub" / "f", 1000)
+    link = tmp_path / "link"
+    link.symlink_to(outside)
+    target = link / "sub"
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 0:20 / {outside} rw - tmpfs tmpfs rw\n")
+    orig_source = extension._mounts._source
+    extension._mounts._source = open(mounts_file, "rb")
+    extension._mounts._load()
+    try:
+        # Leave entry left_alone=True pointing at unmeasured mount.
+        file = FakeFile(str(target))
+        file.add_string_attribute(fs.ATTRIBUTE, "—")
+        entry = extension._entries[str(target)] = fs.Entry(str(target))
+        entry.real = str(outside / "sub")
+        entry.left_alone = True
+        entry.add_file(file)
+        monkeypatch.setattr(extension, "_showing", lambda _e: True)
+
+        # Repoint to a local dir lacking sub -> clears left_alone and displays "?".
+        link.unlink()
+        link.symlink_to(local_empty)
+        extension._mounts._real_at = 0
+        extension._request(entry)
+        assert entry.left_alone is False
+        assert file.shown == "?"
+
+        # Reset back to left_alone=True and repoint to a local dir with sub -> shows "…" then size.
+        entry.left_alone = True
+        entry.real = str(outside / "sub")
+        entry.identity = None
+        entry.total = entry.text = None
+        file.add_string_attribute(fs.ATTRIBUTE, "—")
+        link.unlink()
+        link.symlink_to(local_full)
+        extension._mounts._real_at = 0
+        extension._request(entry)
+        assert entry.left_alone is False
+        assert file.shown == "…"
+        assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    finally:
+        extension._mounts._source.close()
+        extension._mounts._source = orig_source
+        extension._mounts._load()
 
 
 def test_watch_level_stops_on_enospc_and_max_directories(extension, tmp_path, monkeypatch):

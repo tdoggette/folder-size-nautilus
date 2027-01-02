@@ -70,3 +70,24 @@ def close_fds(monkeypatch):
             except OSError:
                 pass
             watches._fd = -1
+
+
+@pytest.fixture(autouse=True)
+def fail_on_callback_exceptions():
+    """PyGObject swallows exceptions raised in GLib callbacks; turn them into test failures."""
+    errors = []
+    orig_hook = sys.excepthook
+
+    def hook(exc_type, exc_value, exc_tb):
+        errors.append((exc_type, exc_value))
+        orig_hook(exc_type, exc_value, exc_tb)
+
+    sys.excepthook = hook
+    try:
+        yield
+    finally:
+        sys.excepthook = orig_hook
+    if errors:
+        summary = ", ".join(f"{t.__name__}: {v}" for t, v in errors)
+        pytest.fail(f"uncaught callback exception(s): {summary}")
+
