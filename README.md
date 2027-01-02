@@ -117,7 +117,7 @@ are marked `≥`, without stopping the measured parts from updating by themselve
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
 - **Other disks.** Other local disks mounted inside a folder (such as another partition or a USB
-  drive), a single bind mount from outside the folder, and separately mounted Btrfs parts
+  drive), non-overlapping bind mounts from outside the folder, and separately mounted Btrfs parts
   (subvolumes) that don't sit inside one another are each counted once; a folder or file mounted
   back onto itself (for example to make it read-only) counts once where it sits. If a disk,
   folder, or file is mounted a second time inside the same folder, or mounts overlap (including

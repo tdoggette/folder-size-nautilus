@@ -268,7 +268,7 @@ def test_all_is_spared_if_nobody_knows_the_drive(tmp_path, spins):
 def test_mounts_inside_do_not_depend_on_a_slash_at_the_end(mounts):
     for path in ("/", "/home", "/home/me"):
         assert mounts.around(path)[1] == mounts.around(path + "/")[1] != []
-    assert mounts.around("/home/me/nas") == (mounts._table["/home/me/nas"], [])
+    assert mounts.around("/home/me/nas") == (("/home/me/nas", mounts._table["/home/me/nas"]), [])
 
 
 def test_disks_inside(mounts, tmp_path):
@@ -1315,7 +1315,7 @@ def test_btrfs_inplace_subvolume_under_pool_is_not_double_counted(tmp_path):
 
     # Regular-dir Btrfs bind mount at / (not a subvolume) with pool at /mnt/pool is skipped >=.
     mounts_file.write_text(
-        "1 0 0:30 /@/.snapshots/1/snapshot / rw - btrfs /dev/sda2 rw\n"
+        "1 0 0:30 /@/regular_dir / rw - btrfs /dev/sda2 rw\n"
         "2 1 0:30 / /mnt/pool rw - btrfs /dev/sda2 rw\n"
         "3 2 0:30 /@ /mnt/pool/@ rw - btrfs /dev/sda2 rw\n"
     )
@@ -1800,3 +1800,31 @@ def test_follow_dotdot_under_autofs_local_and_non_root_composefs(tmp_path, monke
     # Non-root overlay composefs is not trusted for readlink.
     assert mounts.real("/mnt/comp/link") == "/mnt/comp/link"
     assert "/mnt/comp/link" not in asked
+
+
+def test_around_includes_mount_point_for_same_root_overmounts(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /home rw - ext4 /dev/sda2 rw\n"
+        "3 2 8:2 /sub /home/me/box/sub/bind rw - ext4 /dev/sda2 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    before_mnt = mounts.around("/home/me/mnt")
+    before_sub = mounts.around("/home/me/box/sub")
+    assert mounts._mount_plan("/home/me/box/sub") == (["/home/me/box/sub/bind"], [], False)
+
+    # Mount the same (8:2, /) over both child /home/me/mnt and ancestor /home/me/box.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /home rw - ext4 /dev/sda2 rw\n"
+        "3 2 8:2 / /home/me/mnt rw - ext4 /dev/sda2 rw\n"
+        "4 2 8:2 / /home/me/box rw - ext4 /dev/sda2 rw\n"
+        "5 4 8:2 /sub /home/me/box/sub/bind rw - ext4 /dev/sda2 rw\n"
+    )
+    mounts._load()
+    assert mounts.around("/home/me/mnt") != before_mnt
+    assert mounts.around("/home/me/box/sub") != before_sub
+    assert mounts._mount_plan("/home/me/box/sub") == ([], ["/home/me/box/sub/bind"], True)
+

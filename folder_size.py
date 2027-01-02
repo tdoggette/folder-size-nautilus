@@ -95,10 +95,8 @@ class Walk:
                 if info.st_dev != device or ((is_root or self.stable_inodes) and info.st_ino != inode):
                     if is_root:
                         self.gone = True
-                    elif info.st_dev == device:
-                        self.partial = self.read_error = True
                     else:
-                        self.partial = True
+                        self.partial = self.read_error = True
                     return
                 with os.scandir(fd) as items:
                     items = sorted(items, key=os.DirEntry.inode)
@@ -581,8 +579,9 @@ class Mounts:
             self._load()
         except (OSError, ValueError) as error:   # try again at the next change
             print(f"folder_size: cannot read the mount table: {error}")
-        if self.on_change:
-            self.on_change()
+        else:
+            if self.on_change:
+                self.on_change()
         return GLib.SOURCE_CONTINUE
 
     def _load(self):
@@ -781,7 +780,7 @@ class Mounts:
 
     def around(self, path):
         """Everything about mounts that matters for path."""
-        return self._find(path), self._mounts_inside(path)
+        return (self._mount_point(path), self._find(path)), self._mounts_inside(path)
 
     def others_inside(self, path):
         """What is mounted there without being a disk. It isn't even asked what it is: that could be
@@ -1027,13 +1026,11 @@ class Mounts:
         mounts = self._mounts_inside(path)
         if not mounts:
             return [], [], False
-        own_row = self._find(path)
-        fstype_P, own = own_row[0], own_row[1]
-        mp_P = self._mount_point(path)
         key = path.rstrip("/") or "/"
         plan = self._plans.get(key)
         if plan is None:
-            plan = self._compute_plan(path, mounts, mp_P, fstype_P, own)
+            own_row = self._find(path)
+            plan = self._compute_plan(path, mounts, self._mount_point(path), own_row[0], own_row[1])
             self._plans[key] = plan
         return plan
 
@@ -1871,6 +1868,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         entry.generation += 1
         if not keep_rest:
             entry.next_scan = 0
+            if clear_total or entry.identity is not None:
+                entry.rest_checked = True
             self._cancel_timer(entry)
         if clear_identity:
             entry.identity = None
@@ -1943,9 +1942,6 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             if not entry.busy:
                 entry.mounts = self._mounts.around(real)
         entry.left_alone = False
-        if not entry.rest_checked:
-            entry.rest_checked = True
-            self._go_on_resting(entry)
         if entry.mounts is None and not entry.busy:
             entry.mounts = self._mounts.around(entry.real)
         if (entry.total and not entry.total[1] and self._showing(entry)
@@ -2022,6 +2018,9 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         if not self._mounts.is_measured(real):   # or something else was mounted there
             self._leave_alone(entry, invalidate=(not entry.left_alone or repointed))
             return
+        if not entry.rest_checked:
+            entry.rest_checked = True
+            self._go_on_resting(entry)
         if (entry.total and not entry.total[1]
                 and self._mounts.has_unmeasured_inside(real)):
             entry.total = (entry.total[0], True)
@@ -2036,6 +2035,8 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                     info = os.lstat(real)
                 except FileNotFoundError:
                     self._look_for_renamed()
+                    if repointed and not entry.left_alone:
+                        self._set_files_text(entry, UNKNOWN)
                     return
                 except OSError:
                     pass
@@ -2053,6 +2054,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             self._wait(entry, entry.next_scan - now)
 
     def _wait(self, entry, seconds):
+        self._cancel_timer(entry)
         # Those that end at about the same time do so together, to be measured in one go.
         seconds = max(0, min(seconds, LONGEST_REST))
         end = math.ceil((time.monotonic() + seconds) / TOGETHER) * TOGETHER
@@ -2142,15 +2144,27 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
     def _disk_mounts(mounts):
         return {m[:3] for m in mounts[1] if m[1] in DISK_FS} if mounts else set()
 
-    def _mount_change(self, entry, real, old_mounts, new_mounts, own_changed=False):
+    def _mount_change(self, entry, real, old_mounts, new_mounts, own_changed=False, active=True):
         own_changed = own_changed or old_mounts is None or old_mounts[0] != new_mounts[0]
         disk_changed = (own_changed
                         or self._disk_mounts(old_mounts) != self._disk_mounts(new_mounts))
         exact = bool(entry.total and not entry.total[1])
+        has_disks = any(m[1] in DISK_FS for m in new_mounts[1])
         mark_partial = (exact and not disk_changed and not entry.left_alone
+                        and (active or not has_disks)
                         and self._mounts.has_unmeasured_inside(real))
         clear_total = disk_changed or (exact and not mark_partial)
-        keep_rest = not clear_total and bool(entry.total) and self._mounts.disk_to_spare(real)[1]
+        if not clear_total and bool(entry.total):
+            if active or not has_disks:
+                keep_rest = self._mounts.disk_to_spare(real)[1]
+            elif entry.busy or not entry.rest_checked or entry.next_scan > time.monotonic():
+                keep_rest = (self._mounts.disk(real)[1]
+                             or any(self._mounts.disk(m[0])[1]
+                                    for m in new_mounts[1] if m[1] in DISK_FS))
+            else:
+                keep_rest = False
+        else:
+            keep_rest = False
         return own_changed, mark_partial, clear_total, keep_rest
 
     def _show_result(self, entry, size, partial=False, milliseconds=0, complete=False,
@@ -2163,8 +2177,11 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         mounts_changed = old_mounts != new_mounts
         if stale or mounts_changed:
             if mounts_changed:
-                _, mark_partial, clear_total, keep_rest = self._mount_change(
+                own_changed, mark_partial, clear_total, keep_rest = self._mount_change(
                     entry, entry.real, old_mounts, new_mounts)
+                entry.mounts = new_mounts
+                if own_changed:
+                    entry.identity = None
                 if keep_rest:
                     entry.next_scan = max(
                         entry.next_scan,
@@ -2262,7 +2279,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             if real == old_real and old_mounts == mounts:
                 continue
             own_changed, mark_partial, clear_total, keep_rest = self._mount_change(
-                entry, real, old_mounts, mounts, real != old_real)
+                entry, real, old_mounts, mounts, real != old_real, active=active)
             entry.real, entry.mounts = real, mounts
             if entry.busy:
                 if keep_rest:
@@ -2323,8 +2340,9 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             entry.drop_file(file)
             current = file.get_string_attribute(ATTRIBUTE)
             has_size = bool(current) and not entry.left_alone and current[0] in _DIGITS
-            if text != PENDING or not has_size:   # else the old size will do for now
+            if (text != PENDING or not has_size) and current != text:   # else the old size will do for now
                 file.add_string_attribute(ATTRIBUTE, text)
+                self._last_result = time.monotonic()
 
     def _follow_all_renamed(self):
         for entry in list(self._entries.values()):

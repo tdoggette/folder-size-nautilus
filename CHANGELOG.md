@@ -7,7 +7,7 @@ What changed for people who use this. The newest version is first. To update, ru
 ## 1.4.0 (2027-01-02)
 
 ### Changed
-- Simpler handling of disks mounted inside a folder. Separate local disks, disjoint bind mounts, non-overlapping
+- Simpler handling of disks mounted inside a folder. Separate local disks, non-overlapping bind mounts and
   Btrfs parts (subvolumes), and folders or files mounted back onto themselves are each counted once. Any duplicate
   or overlapping mount inside the same folder — including a bind mount of a folder or file already inside it, a
   top-level Btrfs mount, or a broader mount of the same disk — is now skipped and marks the folder `≥` rather than
