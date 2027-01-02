@@ -174,6 +174,7 @@ def make(path, size):
 
 def show(extension, path):
     file = FakeFile(path)
+    file.extension = extension
     extension.update_file_info(file)
     return file
 
@@ -2268,7 +2269,7 @@ def test_folder_replaced_by_regular_file_during_scan(extension, tmp_path, monkey
     assert run_until(lambda: idle(extension) and extension._entries[file.path].left_alone)
     run_for(0.3)
     assert len(scans) == 1
-    assert file.shown != "≥ 0 bytes"
+    assert file.shown == "5 bytes"
 
 
 def test_is_there_rejects_regular_file_with_reused_inode(extension, tmp_path, monkeypatch):
@@ -2685,15 +2686,21 @@ def test_saved_hdd_rest_rejects_old_format(tmp_path, monkeypatch, scans):
     until = time.clock_gettime(time.CLOCK_BOOTTIME) + 3000.0
     ino = os.lstat(folder).st_ino
     dev = os.lstat(folder).st_dev
-    sizes_file.write_text(
-        json.dumps({str(folder): [1000, False, until, f"2 boot 1 {dev} {ino}"]}),
-        encoding="utf-8")
-    ext_legacy = fs.FolderSizeNautilusExtension()
-    scans.clear()
-    f_legacy = show(ext_legacy, folder)
-    e_legacy = ext_legacy._entries[f_legacy.path]
-    assert e_legacy.next_scan == 0
-    assert run_until(lambda: idle(ext_legacy) and str(folder) in scans)
+    for fmt in ("2", "3"):
+        ext_probe = fs.FolderSizeNautilusExtension()
+        probe_entry = fs.Entry(str(folder), (1000, False))
+        probe_entry.real, probe_entry.identity = str(folder), (dev, ino)
+        which = ext_probe._which(probe_entry, "boot 1").split(" ", 1)[1]
+        saved_which = f"{fmt} boot 1 {dev} {ino}" if fmt == "2" else f"{fmt} {which}"
+        sizes_file.write_text(
+            json.dumps({str(folder): [1000, False, until, saved_which]}),
+            encoding="utf-8")
+        ext_legacy = fs.FolderSizeNautilusExtension()
+        scans.clear()
+        f_legacy = show(ext_legacy, folder)
+        e_legacy = ext_legacy._entries[f_legacy.path]
+        assert e_legacy.next_scan == 0
+        assert run_until(lambda: idle(ext_legacy) and str(folder) in scans)
 
 
 def test_saved_hdd_rest_ignores_non_disk_device_number_change(tmp_path, monkeypatch, scans):
@@ -3363,10 +3370,10 @@ def test_mounts_changed_busy_and_left_alone_recovery(extension, tmp_path, monkey
     monkeypatch.setattr(extension._mounts, "around",
                         lambda p: (orig_around(p)[0], [("m", "nfs4", (b"0:9", b"/"), "0:9", "s:/")])
                         if unmeasured["on"] and p == entry.real else orig_around(p))
-    # Busy entry sets entry.mounts = None on mount change.
+    # Busy entry updates entry.mounts unconditionally on mount change.
     entry.busy = True
     extension._mounts_changed()
-    assert entry.mounts is None
+    assert entry.mounts == extension._mounts.around(entry.real)
     entry.busy = False
 
     # Becomes left_alone while unmeasured, then recovers when unmounted.
@@ -3480,18 +3487,25 @@ def test_mounts_changed_after_busy_none_still_processes_later_mount_change(
     monkeypatch.setattr(extension._mounts, "around", around)
     monkeypatch.setattr(extension._mounts, "has_unmeasured_inside",
                         lambda p: True if phase["step"] == 1 and p == entry.real else orig_has(p))
-    # First mount change while busy sets entry.mounts = None without invalidate repopulating it.
+    # First mount change while busy updates entry.mounts immediately and keeps >= total.
     entry.busy = True
     phase["step"] = 1
     extension._mounts_changed()
-    assert entry.mounts is None
+    phase1_mounts = entry.mounts
+    assert phase1_mounts == around(entry.real)
     assert entry.total == (1000, True)
 
-    # Job ends stale / hidden with entry.mounts still None; second mount change must still run.
+    # An unrelated mount event does not wipe identity, total, or rest.
+    saved_identity, saved_total = entry.identity, entry.total
+    extension._mounts_changed()
+    assert entry.identity == saved_identity
+    assert entry.total == saved_total
+
+    # Second mount change while still busy (own mount changed) is also processed immediately.
     monkeypatch.setattr(FakeVisibility, "showing", False)
-    entry.busy = False
     phase["step"] = 2
     extension._mounts_changed()
+    assert entry.mounts == around(entry.real)
     assert entry.total is None
     assert entry.identity is None
 
@@ -3503,33 +3517,58 @@ def test_mounts_changed_stops_jobs_and_stale_discard_rests_hdd(
     file = show(extension, folder)
     assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
     entry = extension._entries[file.path]
+    is_hdd = extension._mounts.disk_to_spare(entry.real)[1]
+    monkeypatch.setattr(fs, "SPINNING_FACTOR", 50)
     stopped = []
+    old_gen = entry.generation
     fake_job = type("FakeJob", (), {
         "entries": {0: entry},
+        "generations": {0: old_gen},
         "stopped": False,
+        "exit_status": -15,
         "stop": lambda self: (setattr(self, "stopped", True), stopped.append(True)),
     })()
-    disk = extension._scanner._disks.setdefault("hdd", fs.Disk("hdd"))
+    disk = extension._scanner._disks.setdefault("disk", fs.Disk("disk"))
     disk.jobs.append(fake_job)
     entry.busy = True
-    monkeypatch.setattr(fs, "SPINNING_FACTOR", 50)
-    monkeypatch.setattr(extension._mounts, "disk_to_spare", lambda _p: ("hdd", True))
     orig_around = extension._mounts.around
+    orig_has = extension._mounts.has_unmeasured_inside
     monkeypatch.setattr(extension._mounts, "around",
                         lambda p: (orig_around(p)[0], [("m", "nfs4", (b"0:9", b"/"), "0:9", "s:/")])
                         if p == entry.real else orig_around(p))
+    monkeypatch.setattr(extension._mounts, "has_unmeasured_inside",
+                        lambda p: True if p == entry.real else orig_has(p))
     entry.measured_at = time.monotonic_ns() - 5 * 10 ** 9
     extension._mounts_changed()
     assert stopped == [True]
-    assert entry.next_scan > time.monotonic() + 200
+    assert entry.total == (1000, True)
+    if is_hdd:
+        assert entry.next_scan > time.monotonic() + 200
+    else:
+        assert entry.next_scan == 0
+
+    # End the stopped job through Scanner._ended to verify the generation guard preserves HDD rest.
     disk.jobs.remove(fake_job)
+    saved_next = entry.next_scan
+    extension._scanner._ended(fake_job)
+    assert entry.measured_at == 0
+    if is_hdd:
+        assert entry.next_scan >= saved_next > time.monotonic() + 200
+    else:
+        assert entry.next_scan == 0
+    if entry.timer:
+        GLib.source_remove(entry.timer)
+        entry.timer = 0
     entry.busy = False
 
-    # Also verify stale discard on mount change in _show_result rests HDD instead of next_scan = 0.
+    # Also verify stale discard on mount change in _show_result rests HDD and clears on SSD.
     entry.next_scan = 0
     entry.mounts = None
     extension._show_result(entry, 1000, False, milliseconds=5000, stale=True)
-    assert entry.next_scan > time.monotonic() + 200
+    if is_hdd:
+        assert entry.next_scan > time.monotonic() + 200
+    else:
+        assert entry.next_scan == 0
 
 
 def test_mounts_changed_hidden_left_alone_clears_and_invalidates_on_return(
@@ -3627,4 +3666,141 @@ def test_request_repoint_measured_symlink_to_unmeasured_does_not_flash_pending(
     extension._request(entry)
     assert entry.left_alone is True
     assert fs.PENDING not in seen_texts
+
+
+def test_scanner_add_clears_stale_measured_at(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    # Simulate an old scan timestamp from hours ago before queueing a new scan.
+    entry.measured_at = time.monotonic_ns() - 3600 * 10 ** 9
+    monkeypatch.setattr(fs, "SPINNING_FACTOR", 50)
+    extension._scanner.add(entry)
+    assert entry.measured_at == 0
+    assert entry.busy is True
+    orig_around = extension._mounts.around
+    orig_has = extension._mounts.has_unmeasured_inside
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda p: (orig_around(p)[0], [("m", "nfs4", (b"0:9", b"/"), "0:9", "s:/")])
+                        if p == entry.real else orig_around(p))
+    monkeypatch.setattr(extension._mounts, "has_unmeasured_inside",
+                        lambda p: True if p == entry.real else orig_has(p))
+    extension._mounts_changed()
+    assert entry.next_scan - time.monotonic() <= fs.MIN_INTERVAL + 1
+
+
+def test_hdd_inside_measured_mount_and_first_scan_do_not_stall_on_pending(
+        extension, tmp_path, monkeypatch):
+    folder = tmp_path / "hdd"
+    usb = folder / "usb"
+    make(folder / "a", 1000)
+    usb.mkdir()
+    monkeypatch.setattr(fs, "SPINNING_FACTOR", 50)
+    monkeypatch.setattr(extension._mounts, "disk_to_spare", lambda _p: ("sda", True))
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    entry.next_scan = time.monotonic() + 3600
+    orig_around = extension._mounts.around
+    # Mounting a measured ext4 disk inside an exact resting HDD folder clears total and next_scan.
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda p: (orig_around(p)[0], [(str(usb), "ext4", (b"8:9", b"/"), "8:9", "/dev/sdz1")])
+                        if p == entry.real else orig_around(p))
+    extension._mounts_changed()
+    assert entry.total is None
+    assert entry.next_scan == 0
+
+    # A first scan (entry.total is None) interrupted by an inside mount does not rest on PENDING.
+    entry.busy = True
+    entry.measured_at = time.monotonic_ns() - 10 * 10 ** 9
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda p: (orig_around(p)[0], [("m", "nfs4", (b"0:9", b"/"), "0:9", "s:/")])
+                        if p == entry.real else orig_around(p))
+    extension._mounts_changed()
+    assert entry.total is None
+    assert entry.next_scan == 0
+
+
+def test_f5_during_rest_clears_covered_and_rescans_after_rest(extension, tmp_path, scans):
+    folder = tmp_path / "d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and entry_covered(extension, file.path))
+    entry = extension._entries[file.path]
+    entry.next_scan = time.monotonic() + 0.15
+    scans.clear()
+    # Pressing F5 calls update_file_info while resting and covered.
+    extension.update_file_info(file)
+    assert entry.covered is False
+    assert entry.timer != 0
+    assert run_until(lambda: idle(extension) and str(folder) in scans)
+
+
+def entry_covered(extension, path):
+    entry = extension._entries.get(path)
+    return bool(entry and entry.covered)
+
+
+def test_root_never_measured_and_virtual_location_keeps_last_folder(extension, tmp_path, scans):
+    root_file = FakeFile("/")
+    assert extension._text_for(root_file) == fs.NOT_MEASURED
+    assert "/" not in extension._entries
+    assert extension._visible(fs.Entry("/")) is False
+
+    home = tmp_path / "home"
+    sub = home / "sub"
+    make(sub / "a", 1000)
+    # Open local folder first, then navigate to trash:// (virtual location with path=None).
+    local_dir = FakeFile(sub)
+    extension.get_background_items(local_dir)
+    home_file = show(extension, home)
+    home_entry = extension._entries[home_file.path]
+    assert extension._is_open(home_entry) is True
+
+    class VirtualFile:
+        def get_location(self):
+            class Loc:
+                def get_path(self):
+                    return None
+            return Loc()
+
+        def get_uri_scheme(self):
+            return "trash"
+
+    extension.get_background_items(VirtualFile())
+    assert extension._folder is None
+    assert extension._last_folder == str(sub)
+    assert extension._is_open(home_entry) is True
+    assert extension._showing(home_entry) is False
+    scans.clear()
+    extension._refresh_all()
+    run_for(0.15)
+    assert str(home) not in scans
+
+
+def test_leave_alone_and_identity_change_stop_busy_scan(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    stopped = []
+    monkeypatch.setattr(extension._scanner, "stop_entry", lambda e: stopped.append(e.path))
+    entry.busy = True
+    extension._leave_alone(entry)
+    assert stopped == [str(folder)]
+
+    # Identity change in _text_for stops an obsolete busy scan too.
+    stopped.clear()
+    old = tmp_path / "old"
+    folder.rename(old)
+    make(folder / "b", 500)
+    entry.left_alone = False
+    entry.identity = (1, 2)
+    entry.busy = True
+    extension._text_for(file)
+    assert stopped == [str(folder)]
+
 

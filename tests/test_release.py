@@ -26,3 +26,12 @@ def test_the_newest_changelog_entry_is_this_version():
     assert result.returncode == 0 and result.stdout.strip() in read("CHANGELOG.md")
     assert result.stdout.strip() and "\n## " not in result.stdout
     assert notes(older).returncode != 0
+
+
+def test_public_identifiers_are_unchanged():
+    code = read("folder_size.py")
+    assert 'COLUMN = "FolderSize::total"' in code
+    assert 'ATTRIBUTE = "folder_size_nautilus_total"' in code
+    assert "class FolderSizeNautilusExtension(" in code
+    assert "column=FolderSize::total" in read("install.sh")
+

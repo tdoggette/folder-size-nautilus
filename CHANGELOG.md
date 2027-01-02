@@ -7,27 +7,33 @@ What changed for people who use this. The newest version is first. To update, ru
 ## 1.4.0 (2027-01-02)
 
 ### Changed
-- Simpler, single-pass mount planning and watch accounting. A folder or file on the same disk mounted a second time
-  inside a folder you are viewing (a bind mount) is now counted once rather than twice (unlike `du`). Hard-drive rests
-  saved by earlier versions are reset once so folders are measured under the new rule.
-- Separate datasets of a spinning ZFS pool now share one queue instead of being measured in parallel.
-- When mounts inside a resting or measuring hard-drive folder change, any in-flight scan is stopped immediately and the
-  folder keeps resting (marked `≥` if an unmeasured mount is now inside) instead of re-reading the drive right away.
+- Simpler handling of disks mounted inside a folder. A folder or file on the same disk mounted a second time
+  inside a folder you are viewing (a bind mount) is now counted once rather than twice as `du` does (except Btrfs
+  subfolder bind mounts, which are marked `≥`). Top-level Btrfs pools, `/.snapshots` viewed from `/`, broader mounts
+  of the same disk, and duplicate mounts with another disk underneath are now skipped with `≥` rather than risking
+  a wrong size. Hard-drive folders that were resting under an older version are measured once more after updating.
+- Separate datasets of a ZFS pool now share one queue instead of being measured in parallel.
+- When mounts change inside a folder that is being measured, the old scan stops right away; on a hard drive, if a
+  `≥` size is already shown (for example, as containers start and stop), the folder keeps resting instead of waking
+  the drive again.
 
 ### Fixed
-- Stopping a scan or discarding a stale result after a mount change no longer skips later mount changes, leaves a
-  stale exact size behind, or ignores hard-drive rest.
-- Mount changes while the column is hidden no longer read symlinks on disk, keep chained symlinks marked up to date,
-  or leave a previously unmeasured entry stuck on Nautilus's own text after its mount changes.
-- Bind-mounted files on the same disk are no longer counted twice, and duplicate mounts whose original copy is itself
-  covered by another mount are marked `≥` instead of showing an exact-looking undercount.
-- A failed scan on a hard drive rests in memory using the 50× rule (without saving the stale size or rest to disk)
-  and retries if the folder changed while it ran.
-- In Nautilus 50, a renamed folder keeps showing its old size instead of flashing `?` while Nautilus updates its path.
-- An unmounted hard-drive folder with a saved rest no longer stalls on `…`, and repointing a symlink to an unmeasured
-  location no longer flashes `…` or leaves it stuck there.
-- Outdated helpers no longer keep polling for folders that aren't wanted, and `/` has an empty parent path instead of
-  itself.
+- Pressing F5 during a folder's rest period now measures the folder once the rest ends instead of being ignored.
+- Opening virtual locations such as Trash, Recent, or `smb://` no longer starts background measurements of
+  previously opened local folders, and `/` is never measured.
+- Moving a mount over an existing one (including moving a network share onto a local disk) or mounting a disk over
+  a folder with submounts underneath now follows the mount tree, so hidden submounts can't cause undercounts and
+  moved shares are never touched.
+- Bind-mounted files (including on Btrfs and in-place read-only bind mounts), atomically replaced bind-mounted
+  files, and duplicate mounts whose original copy is hidden behind another mount are now handled without
+  double-counting or silent undercounts.
+- When a mount changes in a folder reached through a link (whether shown or hidden), the extension notices the new
+  target without reading links on disk while the column is hidden, and folders that were left alone refresh properly
+  after their mount changes.
+- A failed scan no longer saves an old size or long rest to disk, and stopping or discarding a scan after a mount
+  change no longer skips later mount changes or ignores hard-drive rest.
+- Outdated versions no longer keep checking in the background for folders that aren't open, and a renamed folder in
+  Nautilus 50 no longer flashes `?` while waiting for Nautilus to update its path.
 
 ## 1.3.10 (2027-01-01)
 

@@ -943,7 +943,7 @@ def test_mounts_real_resolves_symlink_with_trailing_slash(mounts, monkeypatch):
     assert mounts.real("/home/me/link/") == "/data/photos"
 
 
-def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_path):
+def test_btrfs_overlapping_and_ext4_broader_and_self_mounts(tmp_path):
     (tmp_path / "block").mkdir()
     mounts_file = tmp_path / "mounts"
 
@@ -1334,10 +1334,12 @@ def test_common_distro_mount_tables(tmp_path):
             "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
             "2 1 0:25 / /run rw - tmpfs tmpfs rw\n"
             "3 1 7:1 / /snap/firefox/1 rw - squashfs /dev/loop1 ro\n"
-            "4 3 8:1 /usr/share/hunspell /snap/firefox/1/usr/share/hunspell rw - ext4 /dev/sda1 rw\n"
+            "4 1 8:1 /usr/share/hunspell /var/snap/firefox/common/host-hunspell rw - ext4 /dev/sda1 rw\n"
             "5 1 8:2 / /home rw - ext4 /dev/sda2 rw\n",
-            [("/home", False), ("/home/me", False), ("/var", False), ("/usr", False)],
-            [],
+            [("/home", False, []), ("/home/me", False, []),
+             ("/var", False, ["/var/snap/firefox/common/host-hunspell"]),
+             ("/usr", False, [])],
+            [("/var", "/var/snap/firefox/common/host-hunspell")],
         ),
         # Fedora Workstation (Btrfs root + home + /run).
         (
@@ -1345,8 +1347,8 @@ def test_common_distro_mount_tables(tmp_path):
             "2 1 0:30 /home /home rw - btrfs /dev/nvme0n1p3 rw\n"
             "3 1 0:25 / /run rw - tmpfs tmpfs rw\n"
             "4 1 8:1 / /boot rw - ext4 /dev/nvme0n1p2 rw\n",
-            [("/home", False), ("/home/me", False), ("/var", False), ("/boot", False),
-             ("/usr", False)],
+            [("/home", False, []), ("/home/me", False, []), ("/var", False, []),
+             ("/boot", False, []), ("/usr", False, [])],
             [],
         ),
         # openSUSE Tumbleweed/Leap (booted snapshot, /.snapshots, /var, /home, /usr/local, efi).
@@ -1358,8 +1360,9 @@ def test_common_distro_mount_tables(tmp_path):
             "5 1 0:30 /@/usr/local /usr/local rw - btrfs /dev/sda2 rw\n"
             "6 1 0:30 /@/boot/grub2/x86_64-efi /boot/grub2/x86_64-efi rw - btrfs /dev/sda2 rw\n"
             "7 1 0:25 / /run rw - tmpfs tmpfs rw\n",
-            [("/.snapshots", False), ("/home", False), ("/var", False), ("/usr", False),
-             ("/boot", False)],
+            [("/.snapshots", False, []), ("/home", False, []), ("/var", False, []),
+             ("/usr", False, ["/usr/local"]),
+             ("/boot", False, ["/boot/grub2/x86_64-efi"])],
             [],
         ),
         # Arch Btrfs (@, @home, @pkg, @log).
@@ -1369,7 +1372,8 @@ def test_common_distro_mount_tables(tmp_path):
             "3 1 0:30 /@pkg /var/cache/pacman/pkg rw - btrfs /dev/sda2 rw\n"
             "4 1 0:30 /@log /var/log rw - btrfs /dev/sda2 rw\n"
             "5 1 0:25 / /run rw - tmpfs tmpfs rw\n",
-            [("/home", False), ("/home/me", False), ("/var", False), ("/usr", False)],
+            [("/home", False, []), ("/home/me", False, []),
+             ("/var", False, ["/var/cache/pacman/pkg", "/var/log"]), ("/usr", False, [])],
             [],
         ),
         # Fedora Silverblue (composefs / + /var/home).
@@ -1379,7 +1383,7 @@ def test_common_distro_mount_tables(tmp_path):
             "3 1 0:30 /root/ostree/deploy/fedora/var /var rw - btrfs /dev/sda3 rw\n"
             "4 3 0:30 /home /var/home rw - btrfs /dev/sda3 rw\n"
             "5 1 0:25 / /run rw - tmpfs tmpfs rw\n",
-            [("/var/home", False), ("/var/home/me", False)],
+            [("/var/home", False, []), ("/var/home/me", False, [])],
             [],
         ),
         # NixOS (/nix/store in-place bind mount stays exact).
@@ -1387,15 +1391,16 @@ def test_common_distro_mount_tables(tmp_path):
             "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
             "2 1 8:1 /nix/store /nix/store ro - ext4 /dev/sda1 ro\n"
             "3 1 0:25 / /run rw - tmpfs tmpfs rw\n",
-            [("/nix", False), ("/nix/store", False), ("/home", False)],
+            [("/nix", False, []), ("/nix/store", False, []), ("/home", False, [])],
             [("/nix", "/nix/store")],
         ),
     ]
     for table, checks, not_skipped in cases:
         mounts_file.write_text(table)
         mounts = fs.Mounts(mounts_file, tmp_path / "block")
-        for path, expected_unmeasured in checks:
+        for path, expected_unmeasured, expected_disks in checks:
             assert mounts.has_unmeasured_inside(path) is expected_unmeasured, (path, table)
+            assert mounts.disks_inside(path) == expected_disks, (path, table)
         for path, mount in not_skipped:
             assert mount not in mounts.skipped_disks_inside(path), (path, mount)
 
@@ -1474,6 +1479,143 @@ def test_covered_file_bind_mount_and_shadowed_covering_source(tmp_path):
     mounts._load()
     assert mounts.has_unmeasured_inside("/data") is True
 
+    # B6: proc or autofs shadowing the covering source also marks >=.
+    for shadow_type, shadow_src in (("proc", "proc"), ("autofs", "systemd-1")):
+        mounts_file.write_text(
+            "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            "2 1 8:2 / /data rw - ext4 /dev/sdb1 rw\n"
+            f"3 2 0:20 / /data/dir rw - {shadow_type} {shadow_src} rw\n"
+            "4 2 8:2 /dir /data/raw_dir rw - ext4 /dev/sdb1 rw\n"
+        )
+        mounts._load()
+        assert mounts.skipped_disks_inside("/data") == ["/data/raw_dir"]
+        assert mounts.has_unmeasured_inside("/data") is True
+
+
+def test_file_bind_mount_edge_cases(tmp_path):
+    (tmp_path / "block").mkdir()
+    a = tmp_path / "a"
+    a.mkdir()
+    f = a / "f"
+    f_copy = a / "f_copy"
+    f1 = a / "f1"
+    f2 = a / "f2"
+    sub_dir = a / "sub"
+    dup_dir = a / "dup"
+    dup_file = dup_dir / "f_in_dup"
+    for p in (f, f_copy, f1, f2):
+        p.write_bytes(b"hello")
+    sub_dir.mkdir()
+    dup_dir.mkdir()
+    dup_file.write_bytes(b"world")
+
+    mounts_file = tmp_path / "mounts"
+    # (1) In-place read-only file bind mount on ext4 and Btrfs is NOT skipped.
+    for fstype, dev, root_prefix in (("ext4", "8:1", ""), ("btrfs", "0:30", "/@")):
+        mounts_file.write_text(
+            f"1 0 {dev} {root_prefix or '/'} / rw - {fstype} /dev/sda1 rw\n"
+            f"2 1 {dev} {root_prefix}{f} {f} ro - {fstype} /dev/sda1 ro\n"
+        )
+        mounts = fs.Mounts(mounts_file, tmp_path / "block")
+        assert str(f) not in mounts.skipped_disks_inside(str(a))
+        assert mounts.has_unmeasured_inside(str(a)) is False
+
+    # (2) Btrfs same-disk file bind mount IS skipped without >=.
+    mounts_file.write_text(
+        "1 0 0:30 /@ / rw - btrfs /dev/sda1 rw\n"
+        f"2 1 0:30 /@{f} {f_copy} rw - btrfs /dev/sda1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.skipped_disks_inside(str(a)) == [str(f_copy)]
+    assert mounts.has_unmeasured_inside(str(a)) is False
+
+    # (3a) Two bind mounts of the same outside file skip the second copy.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:2 /ext/file {f1} rw - ext4 /dev/sdb1 rw\n"
+        f"3 1 8:2 /ext/file {f2} rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert mounts.skipped_disks_inside(str(a)) == [str(f2)]
+    assert mounts.has_unmeasured_inside(str(a)) is False
+
+    # (3b) Same-depth dir mount wins over file bind mount (exact); shallower file bind mount +
+    # deeper dir mount of same disk skips the deeper dir with >=.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:2 /ext/file {f1} rw - ext4 /dev/sdb1 rw\n"
+        f"3 1 8:2 /ext {sub_dir} rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside(str(a)) == [str(sub_dir)]
+    assert mounts.skipped_disks_inside(str(a)) == [str(f1)]
+    assert mounts.has_unmeasured_inside(str(a)) is False
+
+    deep_sub = a / "nested/sub"
+    deep_sub.mkdir(parents=True)
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:2 /ext/file {f1} rw - ext4 /dev/sdb1 rw\n"
+        f"3 1 8:2 /ext {deep_sub} rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert mounts.skipped_disks_inside(str(a)) == [str(deep_sub)]
+    assert mounts.has_unmeasured_inside(str(a)) is True
+
+    # (4) File bind mount inside a skipped duplicate directory marks >=.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:1 {a} {dup_dir} rw - ext4 /dev/sda1 rw\n"
+        f"3 2 8:2 /ext/file {dup_file} rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside(str(a)) is True
+
+    # (5) Atomically replaced bind-mount source ending in " (deleted)" marks >=.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:1 {f}\\040(deleted) {f_copy} rw - ext4 /dev/sda1 rw\n"
+    )
+    mounts._load()
+    assert mounts.skipped_disks_inside(str(a)) == [str(f_copy)]
+    assert mounts.has_unmeasured_inside(str(a)) is True
+
+
+def test_mount_parse_respects_mount_tree_visibility(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    # mount --move: older nfs4 (line 1) was moved onto newer ext4 (line 2), so parent_id is 2.
+    mounts_file.write_text(
+        "3 2 0:50 / /mnt/share rw - nfs4 server:/export rw\n"
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /mnt/share rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.is_local("/mnt/share") is False
+
+    # Overmounted parent (both sibling parent_id=1 and child parent_id=2) drops hidden submounts.
+    for over_parent in (1, 2):
+        mounts_file.write_text(
+            "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            "2 1 8:2 / /mnt/x rw - ext4 /dev/sdb1 rw\n"
+            "3 2 0:20 / /mnt/x/hidden_proc rw - proc proc rw\n"
+            f"4 {over_parent} 8:3 / /mnt/x rw - ext4 /dev/sdc1 rw\n"
+        )
+        mounts._load()
+        assert "/mnt/x/hidden_proc" not in mounts._table
+        assert mounts._table["/mnt/x"][2] == "8:3"
+
+    # Sibling prefix mount on same parent hides earlier submount under that prefix.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /mnt/p/sub rw - ext4 /dev/sdb1 rw\n"
+        "3 1 8:3 / /mnt/p rw - ext4 /dev/sdc1 rw\n"
+    )
+    mounts._load()
+    assert "/mnt/p/sub" not in mounts._table
+    assert mounts._table["/mnt/p"][2] == "8:3"
+
 
 def test_root_entry_parent_is_empty():
     assert fs.Entry("/").parent == ""
+

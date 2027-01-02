@@ -56,12 +56,12 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 | `?` | Measuring failed and no earlier size is known, or the folder has gone. Also for new folders after an update, until you restart Nautilus. |
 
 This is the size of the files' contents, not the disk space they occupy. Other local
-disks mounted inside a folder are included. Not included are hard drives with exFAT or FAT,
-CDs and DVDs and images of them (ISO and UDF files), SquashFS and EROFS images (such as snaps),
-folders kept in memory (`tmpfs`, `ramfs`), network shares, local disks mounted inside
-`tmpfs` or `autofs` (such as `/run/media/...` when viewing `/`), and whatever else
-[can have a server behind it](#limits). Folders containing those (other than kernel
-pseudo-filesystems such as `/proc` or empty `autofs` points) or unmounted Btrfs subvolumes
+disks mounted inside a folder are included. Not included when mounted inside another
+folder are hard drives with exFAT or FAT, CDs and DVDs and images of them (ISO and UDF files),
+SquashFS and EROFS images (such as snaps), folders kept in memory (`tmpfs`, `ramfs`), network
+shares, local disks mounted inside `tmpfs` or `autofs` (such as `/run/media/...` when viewing `/`),
+and whatever else [can have a server behind it](#limits). Folders containing those (other than
+kernel pseudo-filesystems such as `/proc` or empty `autofs` points) or unmounted Btrfs subvolumes
 are marked `≥`, without stopping the measured parts from updating by themselves.
 
 ## Limits
@@ -85,9 +85,9 @@ are marked `≥`, without stopping the measured parts from updating by themselve
 - **exFAT and FAT on hard drives.** Common on USB drives. Folders there aren't measured and show
   what they do in the Size column: these formats don't tell where on the disk things are, so the drive would have to
   jump for every folder inside. With some older drivers, exFAT and NTFS look the same. Then NTFS is measured only if
-  the system says that it is NTFS, which it normally does. On SSDs, memory cards and USB sticks they are measured,
-  though on FAT, exFAT and FUSE drives Linux can change a folder's internal number while it is being read, so a folder
-  swapped for another mid-measurement isn't caught until the next measurement. Some
+  the system says that it is NTFS, which it normally does. On SSDs, memory cards and USB sticks they are measured.
+  On FAT, exFAT, and NTFS or exFAT disks using older user-space drivers, Linux can renumber a folder while it is
+  being read, so a folder swapped for another mid-measurement isn't caught until the next measurement. Some
   USB cases, and most virtual machines, make an SSD look like a hard drive. Then it is treated like one.
 - **Nautilus 50 and thousands of folders on a hard drive.** The first time, Nautilus counts the items in every folder for its
   own Size column before it asks for sizes. For 2,000 folders that took 17 s in our test, and until then the
@@ -117,13 +117,15 @@ are marked `≥`, without stopping the measured parts from updating by themselve
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
 - **Other disks.** Other local disks mounted inside a folder (such as another partition or a USB
-  drive) are counted once each. If a folder or file on the same disk is also mounted inside a
-  folder you are viewing (a *bind mount*), it is counted once rather than twice (unlike `du`,
-  which counts it in both places). Separately mounted Btrfs parts (subvolumes) that don't sit
-  inside one another are each counted once. When mounts overlap, when a skipped duplicate mount
-  has another disk or network drive inside it (system folders such as `/proc` don't count), or
-  when the original copy of a skipped duplicate is itself covered by another mount, the extra
-  mount is skipped and the folder is marked `≥` rather than showing a size that could be wrong.
+  drive) are counted once each. If a folder or file on the same disk is mounted a second time
+  inside a folder you are viewing (a *bind mount*), it is counted once rather than twice (unlike `du`,
+  which counts it in both places) — except on Btrfs, where a subfolder bind-mounted elsewhere can't
+  be told from a separate subvolume and is skipped with `≥` (bind-mounted files and in-place mounts
+  still count once). Separately mounted Btrfs parts (subvolumes) that don't sit inside one another
+  are each counted once. When mounts overlap, when a duplicate copy has another disk or network
+  drive inside it (system folders such as `/proc` don't count), or when the original folder or file
+  is itself hidden behind another mount or was replaced while still mounted, the extra copy is
+  skipped and the folder is marked `≥` rather than showing a size that could be wrong.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
 - **Unreadable folders.** Folders your account can't open are marked `≥`. Rootless container
@@ -249,12 +251,14 @@ but one with exFAT, which is left alone since 1.3.4.
   long as that took, up to an hour. While the helper is paused for a newer request, that doesn't
   count as work. But waiting for a backup to leave it a turn does: it can't be told from a slow
   drive, and a longer rest is right for a busy one. A hard drive mounted inside a folder counts too.
-  A failed or interrupted scan rests in memory using the same rule without saving a stale size or rest to disk.
+  Completed scans exclude time paused for newer requests. Failed scans, and hard-drive scans stopped
+  by an inside mount change when a `≥` size is already shown, rest in memory using elapsed time without
+  saving a stale size or rest to disk; scans interrupted by leaving a folder or hiding the column don't rest.
 - **Rests outlive Nautilus.** It ends soon after its last window is closed. Without a saved rest,
   opening a folder again read it all from the drive again. Linux gives each disk a new number when
   it is plugged in, so a rest doesn't count for a drive that was away: another computer may
   have changed it.
-- **Closed windows.** Nautilus doesn't tell when a window is closed. The same look every second
+- **Closed windows.** Nautilus doesn't tell when a window is closed. A check every second
   ends a helper that nobody is waiting for, so that a USB drive can come to rest.
 - **No exFAT or FAT on hard drives.** Linux makes up the inode numbers there, so they say nothing
   about the order on the disk. In a test with 2,000 folders on a simulated drive, no order was
@@ -268,10 +272,12 @@ but one with exFAT, which is left alone since 1.3.4.
   with a share that counts what it is asked, Nautilus asked as much with this as
   without. What is mounted inside a local folder without being a disk
   isn't even asked what it is.
-- **Disks inside a folder.** Mounts inside a folder are planned in one shallowest-first pass
-  (widest root first on ties). Each local disk or non-overlapping Btrfs subvolume is counted once,
-  duplicate copies are skipped without `≥` unless their original copy is shadowed by another mount,
-  and overlapping mounts or skipped duplicates with non-pseudo mounts beneath them mark the folder `≥`.
+- **Disks inside a folder.** Mount visibility follows the mount tree (`mnt_id`/`parent_id`), and
+  mounts inside a folder are planned in one shallowest-first pass (widest root first on ties).
+  Each local disk or non-overlapping Btrfs subvolume is counted once, duplicate copies are skipped
+  without `≥` unless their original copy is shadowed by another mount or was replaced (`(deleted)`),
+  Btrfs subfolder bind mounts are skipped with `≥` (while file bind mounts and in-place mounts count
+  once), and overlapping mounts or skipped duplicates with non-pseudo mounts beneath them mark the folder `≥`.
 - **What changed meanwhile.** Each level of a folder is watched before the helper reads it,
   so changes that happen during measuring are caught without needing a second full scan.
 - **Renamed folders.** Nautilus 50 doesn't tell extensions that a file was renamed, as
