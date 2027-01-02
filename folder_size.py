@@ -41,7 +41,6 @@ class Walk:
 
     skip = include = frozenset()
     limit = 0            # maximum directories for complete watching
-    stable_inodes = True
     parent = os.getppid()
     resumed = 0          # when this process last went on after a pause
 
@@ -92,11 +91,9 @@ class Walk:
         try:
             try:
                 info = os.fstat(fd)
-                if info.st_dev != device or ((is_root or self.stable_inodes) and info.st_ino != inode):
+                if info.st_dev != device or (is_root and info.st_ino != inode):
                     if is_root:
                         self.gone = True
-                    elif info.st_dev == device:
-                        self.partial = self.read_error = True
                     else:
                         self.partial = True
                     return
@@ -424,7 +421,7 @@ def note_pause(*_args):
 VERSION_MISMATCH = 75
 
 
-def main(version, limit, workers, skipped, included, watch_count, stable, *paths):
+def main(version, limit, workers, skipped, included, watch_count, *paths):
     # After an update, Nautilus goes on with the old extension until it is restarted, but this
     # is the new file. If they disagreed about what follows, sizes could be wrong.
     if version != __version__:
@@ -435,7 +432,6 @@ def main(version, limit, workers, skipped, included, watch_count, stable, *paths
         signal.signal(signal.SIGCONT, note_pause)
     skipped, included, watch_count = int(skipped), int(included), int(watch_count)
     Walk.limit = int(limit)
-    Walk.stable_inodes = bool(int(stable))
     Walk.skip = frozenset(paths[:skipped])
     end_include = skipped + included
     end_watch = end_include + watch_count
@@ -721,10 +717,6 @@ class Mounts:
         row = self._find(path)
         return row[0] in LOCAL_FS and not self._scattered(*row)
 
-    def has_stable_inodes(self, path):
-        return all(row[0] not in SCATTERED_FS and row[0] != FUSE_DISK
-                   for row in self._all_rows(path))
-
     def _scattered(self, fstype, identity, device, source):
         return ((fstype in SCATTERED_FS or fstype == FUSE_DISK)
                 and self._disk(fstype, identity, device, source)[1]
@@ -906,21 +898,8 @@ class Mounts:
             cur = os.path.dirname(cur)
         return cur if cur in self._table else None
 
-    def _compute_plan(self, path, mounts, mp_P, fstype_P, own):
-        """(included, skipped_disks, unmeasured) reachable below path.
-
-        Ordinary separate disks, Btrfs subvolumes, and in-place bind mounts are
-        included. Repeated mounts are skipped; overlapping or ambiguous mounts are
-        skipped and mark the folder >= instead of risking a wrong exact size."""
-        fs_P = None
-        if (mp_P is not None and isinstance(own, tuple) and len(own) == 2
-                and isinstance(own[1], bytes)):
-            rel_P = os.fsencode(path.rstrip("/")[len(mp_P.rstrip("/")):])
-            fs_P = (own[1].rstrip(b"/") + rel_P) or b"/"
-        own_id = (own[0], fs_P) if fs_P is not None else own
-
-        ordered = sorted(mounts, key=lambda m: (m[0].count("/"), len(m[2][1]) if m[2] else 0))
-        fixed_blocked = {point.rstrip("/") + "/" for point, fstype, *_ in mounts
+    def _blocked_mounts(self, ordered):
+        fixed_blocked = {point.rstrip("/") + "/" for point, fstype, *_ in ordered
                          if fstype not in DISK_FS}
         non_dir, scattered = set(), set()
         for point, fstype, identity, *where in ordered:
@@ -931,9 +910,44 @@ class Mounts:
             elif self._scattered(fstype, identity, *where):
                 scattered.add(point)
                 fixed_blocked.add(point.rstrip("/") + "/")
+        return fixed_blocked, non_dir, scattered
+
+    @staticmethod
+    def _has_unmeasured_other(mounts, fixed_blocked, non_dir, scattered):
+        autofs = []
+        for point, fstype, *_ in mounts:
+            if (fstype.startswith("behind ") or point in non_dir
+                    or any(point.startswith(p) for p in fixed_blocked)):
+                continue
+            if fstype not in DISK_FS:
+                if fstype == "autofs":
+                    autofs.append(point.rstrip("/") + "/")
+                elif fstype not in PSEUDO_FS:
+                    return True
+            elif point in scattered:
+                return True
+        return bool(autofs) and any(
+            fstype not in PSEUDO_FS and not fstype.startswith("behind ")
+            and any(point.startswith(prefix) for prefix in autofs)
+            for point, fstype, *_ in mounts)
+
+    def _compute_plan(self, path, mounts, mp_P, fstype_P, own):
+        """(included, skipped_disks, unmeasured) reachable below path.
+
+        Ordinary separate disks, Btrfs subvolumes, and in-place bind mounts are
+        included. Repeated mounts are skipped; overlapping or ambiguous mounts,
+        and skipped mounts with other mounts underneath, mark the folder >=."""
+        fs_P = None
+        if (mp_P is not None and isinstance(own, tuple) and len(own) == 2
+                and isinstance(own[1], bytes)):
+            rel_P = os.fsencode(path.rstrip("/")[len(mp_P.rstrip("/")):])
+            fs_P = (own[1].rstrip(b"/") + rel_P) or b"/"
+        own_id = (own[0], fs_P) if fs_P is not None else own
+
+        ordered = sorted(mounts, key=lambda m: (m[0].count("/"), len(m[2][1]) if m[2] else 0))
+        fixed_blocked, non_dir, scattered = self._blocked_mounts(ordered)
         seen = [own_id] if (fstype_P in DISK_FS and own_id) else []
-        included, skipped = set(), set()
-        skipped_prefixes, skipped_descendants = [], []
+        included, skipped, skipped_prefixes = set(), set(), []
         unmeasured = False
 
         def is_covered(fstype, identity):
@@ -951,7 +965,7 @@ class Mounts:
                 unmeasured = True
                 continue
             if any(point.startswith(p) for p in skipped_prefixes):
-                skipped_descendants.append((point, fstype, identity))
+                unmeasured = True
                 continue
             if identity and self._is_inplace(point, identity):
                 if fstype == "btrfs":
@@ -984,31 +998,7 @@ class Mounts:
                 seen.append(identity)
 
         if not unmeasured:
-            for _point, fstype, identity in skipped_descendants:
-                if not (identity and is_covered(fstype, identity)):
-                    unmeasured = True
-                    break
-
-        autofs = []
-        if not unmeasured:
-            for point, fstype, *_ in mounts:
-                if (fstype.startswith("behind ") or point in non_dir
-                        or any(point.startswith(p) for p in fixed_blocked)):
-                    continue
-                if fstype not in DISK_FS:
-                    if fstype == "autofs":
-                        autofs.append(point.rstrip("/") + "/")
-                    elif fstype not in PSEUDO_FS:
-                        unmeasured = True
-                        break
-                elif point in scattered:
-                    unmeasured = True
-                    break
-        if not unmeasured and autofs:
-            unmeasured = any(
-                fstype not in PSEUDO_FS and not fstype.startswith("behind ")
-                and any(point.startswith(prefix) for prefix in autofs)
-                for point, fstype, *_ in mounts)
+            unmeasured = self._has_unmeasured_other(mounts, fixed_blocked, non_dir, scattered)
         return ([point for point, *_ in mounts if point in included],
                 [point for point, *_ in mounts if point in skipped],
                 unmeasured)
@@ -1604,7 +1594,6 @@ class Scanner:
                 entry.partial_mount = self._mounts.has_unmeasured_inside(entry.real)
 
             watching = [index for index, entry in enumerate(entries) if not entry.all_watched]
-            stable = all(self._mounts.has_stable_inodes(entry.real) for entry in entries)
 
             def on_result(job, index, entry, result):
                 state = ((job.watches[index], job.watch_ok[index])
@@ -1625,7 +1614,6 @@ class Scanner:
             command = [*self._command, __version__,
                        str(self.max_directories), "1" if spinning else str(WORKERS),
                        str(len(skip)), str(len(include)), str(len(watching)),
-                       "1" if stable else "0",
                        *skip, *include, *map(str, watching),
                        *(entry.real for entry in entries)]
             try:

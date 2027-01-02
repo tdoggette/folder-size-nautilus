@@ -334,7 +334,7 @@ def test_stopping_the_helper_stops_its_workers(tmp_path):
             (tmp_path / "d" / str(i) / (f"{j}" * 60)).mkdir(parents=True)
     scanner = fs.Scanner(fs.Mounts(), lambda _entry: True, None, None)
     for delay in range(12):
-        with subprocess.Popen([*scanner._command, fs.__version__, "9999", "4", "0", "0", "0", "1",
+        with subprocess.Popen([*scanner._command, fs.__version__, "9999", "4", "0", "0", "0",
                                *[str(tmp_path / "d")] * 9],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as helper:
             time.sleep(delay / 100)
@@ -1519,7 +1519,7 @@ def test_a_disk_mounted_twice_inside_counts_once(extension, tmp_path, monkeypatc
     def included_in(command):
         start_idx = command.index(str(extension._scanner.max_directories)) + 2
         skipped, included = map(int, command[start_idx:start_idx + 2])
-        first_inc = start_idx + 4 + skipped
+        first_inc = start_idx + 3 + skipped
         return command[first_inc:first_inc + included]
 
     of_all = [command for command in commands if paths[0] in command]
@@ -1784,7 +1784,7 @@ def test_a_pause_is_not_counted_as_work(tmp_path):
         "os.scandir = lambda path: time.sleep(0.05) or scandir(path); "
     helper = subprocess.Popen(
         [sys.executable, "-c", slow + fs.HELPER, os.path.dirname(fs.__file__),
-         fs.__version__, "100", "1", "0", "0", "0", "1", str(tmp_path / "d")],
+         fs.__version__, "100", "1", "0", "0", "0", str(tmp_path / "d")],
         stdout=subprocess.PIPE)
     time.sleep(0.6)   # it takes 1 s
     helper.send_signal(signal.SIGSTOP)
@@ -1882,7 +1882,7 @@ def test_the_helper_leaves_room_for_other_programs(tmp_path):
     command = "import os, sys; sys.path.insert(0, sys.argv.pop(1)); import folder_size as fs; " \
         "fs.main(*sys.argv[1:]); print(os.nice(0), file=sys.stderr)"
     ended = subprocess.run([sys.executable, "-", os.path.dirname(fs.__file__),
-                            fs.__version__, "9", "1", "0", "0", "0", "1", str(tmp_path)],
+                            fs.__version__, "9", "1", "0", "0", "0", str(tmp_path)],
                            input=command.encode(), capture_output=True, check=True)
     assert int(ended.stderr.split()[-1]) == os.nice(0) + fs.NICENESS
 
@@ -2941,7 +2941,7 @@ def test_scanner_passes_skipped_disks_into_helper_skip(extension, tmp_path, monk
     cmd = commands[0]
     start_idx = cmd.index(str(extension._scanner.max_directories)) + 2
     skipped = int(cmd[start_idx])
-    skip_slice = cmd[start_idx + 4:start_idx + 4 + skipped]
+    skip_slice = cmd[start_idx + 3:start_idx + 3 + skipped]
     assert str(same) in skip_slice
 
 

@@ -118,7 +118,7 @@ are marked `≥`, without stopping the measured parts from updating by themselve
   (such as snapshots), non-overlapping bind mounts of different folders, and in-place bind
   mounts are each counted. If the same filesystem or subfolder is mounted more than once inside
   a folder, extra copies are skipped. Overlapping or ambiguous bind mounts, and skipped mounts
-  with uncounted mounts underneath, are skipped and mark the folder `≥` instead of risking a
+  with other mounts underneath, are skipped and mark the folder `≥` instead of risking a
   wrong exact size.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.

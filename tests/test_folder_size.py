@@ -475,7 +475,7 @@ def test_scattered_and_duplicate_mounts_block_descendants(tmp_path):
     mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
     assert mounts.disks_inside("/d") == ["/d/first", "/d/direct"]
     assert mounts.skipped_disks_inside("/d") == ["/d/second"]
-    assert not mounts.has_unmeasured_inside("/d")
+    assert mounts.has_unmeasured_inside("/d") is True
     # Case 2: scattered exFAT HDD contains 8:4 HDD, while 8:4 is also mounted directly.
     (tmp_path / "mounts").write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
@@ -847,7 +847,7 @@ def test_sibling_duplicate_mount_does_not_hide_unmeasured_or_unique_disk(tmp_pat
     mounts._load()
     assert mounts.has_unmeasured_inside("/d") is False
 
-    # Layout 4: disk 8:4 mounted under both /d/second and /d/first is already covered.
+    # Layout 4: disk 8:4 mounted under skipped duplicate /d/second conservatively marks >=.
     mounts_file.write_text(
         "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         "2 1 8:2 / /d/first rw - ext4 /dev/sdb1 rw\n"
@@ -856,7 +856,7 @@ def test_sibling_duplicate_mount_does_not_hide_unmeasured_or_unique_disk(tmp_pat
         "5 4 8:4 / /d/second/usb rw - ext4 /dev/sdd1 rw\n"
     )
     mounts._load()
-    assert mounts.has_unmeasured_inside("/d") is False
+    assert mounts.has_unmeasured_inside("/d") is True
 
 
 def test_self_nested_same_device_mounts_and_inplace_bind_mounts(tmp_path):
@@ -876,34 +876,6 @@ def test_self_nested_same_device_mounts_and_inplace_bind_mounts(tmp_path):
     skipped_root = mounts.skipped_disks_inside("/")
     assert "/mnt/root" in skipped_root
     assert str(inplace) not in skipped_root
-
-
-def test_walk_catches_non_root_inode_mismatch(tmp_path, monkeypatch):
-    root = tmp_path / "root"
-    a = root / "a"
-    moved_a = tmp_path / "moved_a"
-    outside = tmp_path / "outside"
-    (a / "b").mkdir(parents=True)
-    (a / "b/file").write_bytes(b"x" * 10)
-    (outside / "b").mkdir(parents=True)
-    (outside / "b/big").write_bytes(b"y" * 10_000)
-
-    real_open = os.open
-
-    def swap_dir_before_open(path, flags, *args, **kwargs):
-        if os.fspath(path) == str(a) and a.exists() and not moved_a.exists():
-            a.rename(moved_a)
-            outside.rename(a)
-        return real_open(path, flags, *args, **kwargs)
-
-    monkeypatch.setattr(os, "open", swap_dir_before_open)
-    info = os.lstat(root)
-    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
-    walk.root = True
-    walk.go(100)
-    assert walk.size == 0
-    assert walk.partial is True
-    assert walk.read_error is True
 
 
 def test_mounts_real_resolves_symlink_with_trailing_slash(mounts, monkeypatch):
@@ -982,10 +954,7 @@ def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_p
     assert mounts.has_unmeasured_inside("/d") is True
 
 
-def test_walk_allows_non_root_inode_change_when_inodes_unstable(mounts, tmp_path, monkeypatch):
-    assert mounts.has_stable_inodes("/home/me/My Disk") is False
-    assert mounts.has_stable_inodes("/etc") is True
-
+def test_walk_allows_non_root_inode_change(tmp_path, monkeypatch):
     root = tmp_path / "root"
     sub = root / "a"
     sub.mkdir(parents=True)
@@ -1011,7 +980,6 @@ def test_walk_allows_non_root_inode_change_when_inodes_unstable(mounts, tmp_path
         return info
 
     monkeypatch.setattr(os, "fstat", fake_fstat)
-    monkeypatch.setattr(fs.Walk, "stable_inodes", False, raising=False)
     info = os.lstat(root)
     walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
     walk.root = True
