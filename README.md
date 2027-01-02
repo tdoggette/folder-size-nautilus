@@ -85,7 +85,9 @@ are marked `≥`, without stopping the measured parts from updating by themselve
 - **exFAT and FAT on hard drives.** Common on USB drives. Folders there aren't measured and show
   what they do in the Size column: these formats don't tell where on the disk things are, so the drive would have to
   jump for every folder inside. With some older drivers, exFAT and NTFS look the same. Then NTFS is measured only if
-  the system says that it is NTFS, which it normally does. On SSDs, memory cards and USB sticks they are measured. Some
+  the system says that it is NTFS, which it normally does. On SSDs, memory cards and USB sticks they are measured,
+  though on FAT, exFAT and FUSE drives Linux can change a folder's internal number while it is being read, so a folder
+  swapped for another mid-measurement isn't caught until the next measurement. Some
   USB cases, and most virtual machines, make an SSD look like a hard drive. Then it is treated like one.
 - **Nautilus 50 and thousands of folders on a hard drive.** The first time, Nautilus counts the items in every folder for its
   own Size column before it asks for sizes. For 2,000 folders that took 17 s in our test, and until then the
@@ -107,22 +109,26 @@ are marked `≥`, without stopping the measured parts from updating by themselve
   can't be told from a real one. A disk of your own that is mounted inside a folder on a server isn't measured
   either, as the way to it leads through the server. If the whole system starts from a server, its local disks
   are still measured. If a network drive is connected right over a
-  folder that is being measured, its top level may be listed once. If your home folder is on a server, so are the extension's own files.
+  folder that is being measured, it may be opened once before measuring stops. If your home folder is on a server, so are the extension's own files.
 - **Hard links.** If a folder holds a file with more than one name and that file is changed
   through a name outside the folder, the new size shows when you click in the folder. If the
   extra name outside was created after the folder was already scanned, press F5 instead
   (Linux doesn't report new outgoing hard links to the original folder).
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
-- **Other disks.** Separate partitions of the same physical disk, separate Btrfs subvolumes
-  that don't overlap in path (plus a top-level pool or `.snapshots` mounted at `/`), and
-  non-overlapping bind mounts of different folders are each counted once; in-place bind mounts
-  are counted once where they sit. If the same filesystem or subfolder is mounted more than
-  once inside a folder, extra copies are skipped. Overlapping or ambiguous bind mounts
-  (including nested Btrfs subvolumes mounted elsewhere), and skipped mounts with other mounts
-  underneath, are skipped and mark the folder `≥` instead of risking a wrong exact size.
+- **Other disks.** Other local disks mounted inside a folder (such as another partition or a USB
+  drive) are counted once each. If a folder or file on the same disk is also mounted inside a
+  folder you are viewing (a *bind mount*), it is counted once rather than twice (unlike `du`,
+  which counts it in both places). Separately mounted Btrfs parts (subvolumes) that don't sit
+  inside one another are each counted once. When mounts overlap, when a skipped duplicate mount
+  has another disk or network drive inside it (system folders such as `/proc` don't count), or
+  when the original copy of a skipped duplicate is itself covered by another mount, the extra
+  mount is skipped and the folder is marked `≥` rather than showing a size that could be wrong.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
+- **Unreadable folders.** Folders your account can't open are marked `≥`. Rootless container
+  tools such as Podman, Toolbox and Distrobox keep files under your home folder belonging to
+  other user IDs, so your home folder will permanently show `≥` if you use them.
 
 If the column is missing or wrong, run `nautilus -q`, then start `nautilus` from a
 terminal: errors from the extension are printed there.
@@ -136,7 +142,7 @@ following its own instructions, on 30 December 2026.
 
 | | In short | Good if you want |
 |---|---|---|
-| **This one** (1.3.10; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
+| **This one** (1.4.0; the speeds below are of 1.3.5) | One column and nothing else. Measures while you look at it, keeps it up to date, and spares hard drives and servers | sizes that keep themselves up to date, [within limits](#limits), without setting anything up |
 | [show-folder-size-nautilus](https://github.com/doggylover314/show-folder-size-nautilus) (1.2.0) | A column with a lot around it: packages, automatic updates, settings, measuring ahead of time, KDE | an installation without a terminal, updates with the system's, or sizes ready before you look |
 | [nautilus-foldersize](https://github.com/kodejeet/nautilus-foldersize) (after 0.2.1) | The size of the folders you select, in the bar at the bottom, and a column | the size of a selection, in grid view too |
 | [nautilus-extensions-pack](https://github.com/ihpled/nautilus-extensions-pack) (1.1.0) | One of 15 additions to Nautilus. Writes sizes into its own Size column, next to the number of items | no extra column, in the newest Nautilus, and a quick figure: it stops counting after 2 seconds, and the menu gives the exact size |
@@ -243,6 +249,7 @@ but one with exFAT, which is left alone since 1.3.4.
   long as that took, up to an hour. While the helper is paused for a newer request, that doesn't
   count as work. But waiting for a backup to leave it a turn does: it can't be told from a slow
   drive, and a longer rest is right for a busy one. A hard drive mounted inside a folder counts too.
+  A failed or interrupted scan rests in memory using the same rule without saving a stale size or rest to disk.
 - **Rests outlive Nautilus.** It ends soon after its last window is closed. Without a saved rest,
   opening a folder again read it all from the drive again. Linux gives each disk a new number when
   it is plugged in, so a rest doesn't count for a drive that was away: another computer may
@@ -261,6 +268,10 @@ but one with exFAT, which is left alone since 1.3.4.
   with a share that counts what it is asked, Nautilus asked as much with this as
   without. What is mounted inside a local folder without being a disk
   isn't even asked what it is.
+- **Disks inside a folder.** Mounts inside a folder are planned in one shallowest-first pass
+  (widest root first on ties). Each local disk or non-overlapping Btrfs subvolume is counted once,
+  duplicate copies are skipped without `≥` unless their original copy is shadowed by another mount,
+  and overlapping mounts or skipped duplicates with non-pseudo mounts beneath them mark the folder `≥`.
 - **What changed meanwhile.** Each level of a folder is watched before the helper reads it,
   so changes that happen during measuring are caught without needing a second full scan.
 - **Renamed folders.** Nautilus 50 doesn't tell extensions that a file was renamed, as

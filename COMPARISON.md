@@ -135,7 +135,7 @@ foldersize doesn't load in Nautilus 50. The other two of the first table do, but
   pause.
 - **Rows 20 and 21:** the change is made in a folder with 130 directories inside. show-folder-size-nautilus
   waits 1 s on purpose, to collect changes. It watches all levels only in folders
-  with up to 32 directories, where it would notice 21 as well. In this one it notices it
+  with up to 32 directories, where it would notice 21 as well. In a folder of this size, it notices row 21
   when the folder is next shown. "Never" is within 4 s; the others notice when the folder is opened or reloaded.
 - **Rows 22 and 23:** another program reads at random for 6 s from when the folder is
   opened. Letting it go first has a price: on a busy hard drive, sizes take longer to show. The result also depends on how Linux
@@ -187,7 +187,7 @@ Below is its version 1.2.0. Its development version has caught up with many smal
 | 7 | Shares opened in Nautilus, such as `smb://` | not measured, shows what the Size column does | not measured, blank |
 | 8 | Shares mounted as folders | not measured, shows what the Size column does | measured |
 | 9 | Share mounted inside a local folder | left out, not asked anything | included |
-| 10 | Other disks mounted inside a folder | included | included |
+| 10 | Other disks mounted inside a folder | included, each once; duplicates left out, unsure cases marked `≥` | included |
 | | **How it works** | | |
 | 11 | Where the measuring is done | separate processes at low priority | 4 threads inside Nautilus, starting no other programs |
 | 12 | Hard drives | read in stored order, one place at a time, at idle priority; then the folder rests for 50 times as long, mostly up to an hour. exFAT and FAT are left alone | no special handling; measures exFAT and FAT too |

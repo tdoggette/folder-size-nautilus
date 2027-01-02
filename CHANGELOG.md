@@ -4,6 +4,31 @@ What changed for people who use this. The newest version is first. To update, ru
 [install command](README.md#install) again. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.4.0 (2027-01-02)
+
+### Changed
+- Simpler, single-pass mount planning and watch accounting. A folder or file on the same disk mounted a second time
+  inside a folder you are viewing (a bind mount) is now counted once rather than twice (unlike `du`). Hard-drive rests
+  saved by earlier versions are reset once so folders are measured under the new rule.
+- Separate datasets of a spinning ZFS pool now share one queue instead of being measured in parallel.
+- When mounts inside a resting or measuring hard-drive folder change, any in-flight scan is stopped immediately and the
+  folder keeps resting (marked `≥` if an unmeasured mount is now inside) instead of re-reading the drive right away.
+
+### Fixed
+- Stopping a scan or discarding a stale result after a mount change no longer skips later mount changes, leaves a
+  stale exact size behind, or ignores hard-drive rest.
+- Mount changes while the column is hidden no longer read symlinks on disk, keep chained symlinks marked up to date,
+  or leave a previously unmeasured entry stuck on Nautilus's own text after its mount changes.
+- Bind-mounted files on the same disk are no longer counted twice, and duplicate mounts whose original copy is itself
+  covered by another mount are marked `≥` instead of showing an exact-looking undercount.
+- A failed scan on a hard drive rests in memory using the 50× rule (without saving the stale size or rest to disk)
+  and retries if the folder changed while it ran.
+- In Nautilus 50, a renamed folder keeps showing its old size instead of flashing `?` while Nautilus updates its path.
+- An unmounted hard-drive folder with a saved rest no longer stalls on `…`, and repointing a symlink to an unmeasured
+  location no longer flashes `…` or leaves it stuck there.
+- Outdated helpers no longer keep polling for folders that aren't wanted, and `/` has an empty parent path instead of
+  itself.
+
 ## 1.3.10 (2027-01-01)
 
 ### Fixed

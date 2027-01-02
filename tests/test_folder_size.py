@@ -953,9 +953,11 @@ def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_p
         "2 1 0:30 / /mnt/pool rw - btrfs /dev/sda2 rw\n"
     )
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
-    assert mounts.skipped_disks_inside("/") == []
-    assert "/mnt/pool" in mounts.disks_inside("/")
-    assert mounts.disks_inside("/mnt") == ["/mnt/pool"]
+    assert mounts.skipped_disks_inside("/") == ["/mnt/pool"]
+    assert mounts.disks_inside("/") == []
+    assert mounts.has_unmeasured_inside("/") is True
+    assert mounts.skipped_disks_inside("/mnt") == ["/mnt/pool"]
+    assert mounts.has_unmeasured_inside("/mnt") is True
 
     # OpenSUSE Btrfs layout: /@/.snapshots/1/snapshot at / and /@/.snapshots at /.snapshots.
     mounts_file.write_text(
@@ -963,8 +965,10 @@ def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_p
         "2 1 0:30 /@/.snapshots /.snapshots rw - btrfs /dev/sda2 rw\n"
     )
     mounts._load()
-    assert mounts.skipped_disks_inside("/") == []
-    assert "/.snapshots" in mounts.disks_inside("/")
+    assert mounts.skipped_disks_inside("/") == ["/.snapshots"]
+    assert mounts.disks_inside("/") == []
+    assert mounts.has_unmeasured_inside("/") is True
+    assert mounts.has_unmeasured_inside("/.snapshots") is False
 
     # Non-Btrfs broader mount: /home is /home and /home/me/disk-root is / -> skipped and >=.
     mounts_file.write_text(
@@ -1073,7 +1077,7 @@ def test_bind_mount_of_own_disk_inside_other_disk(tmp_path):
     assert mounts.disks_inside("/mnt") == ["/mnt/usb"]
     assert "/mnt/usb/root" in mounts.skipped_disks_inside("/mnt")
     assert mounts.has_unmeasured_inside("/mnt") is True
-    assert mounts.has_unmeasured_inside("/") is False
+    assert mounts.has_unmeasured_inside("/") is True
 
     # Descendant of /mnt mounted inside another disk under /mnt.
     mounts_file.write_text(
@@ -1095,7 +1099,7 @@ def test_bind_mount_of_own_disk_inside_other_disk(tmp_path):
     mounts._load()
     assert mounts.disks_inside("/data/sub") == ["/data/sub/usb"]
     assert mounts.has_unmeasured_inside("/data/sub") is True
-    assert mounts.has_unmeasured_inside("/data") is False
+    assert mounts.has_unmeasured_inside("/data") is True
 
 
 def test_chained_inplace_bind_mount_does_not_hide_self_mount(tmp_path):
@@ -1272,11 +1276,11 @@ def test_btrfs_inplace_subvolume_under_pool_is_not_double_counted(tmp_path):
         "3 2 0:30 /@ /mnt/pool/@ rw - btrfs /dev/sda2 rw\n"
     )
     mounts = fs.Mounts(mounts_file, tmp_path / "block")
-    assert mounts.disks_inside("/") == ["/mnt/pool"]
-    assert mounts.skipped_disks_inside("/") == ["/mnt/pool/@"]
-    assert mounts.has_unmeasured_inside("/") is False
-    assert mounts.disks_inside("/mnt") == ["/mnt/pool"]
-    assert mounts.skipped_disks_inside("/mnt") == ["/mnt/pool/@"]
+    assert mounts.disks_inside("/") == []
+    assert mounts.skipped_disks_inside("/") == ["/mnt/pool"]
+    assert mounts.has_unmeasured_inside("/") is True
+    assert mounts.disks_inside("/mnt") == []
+    assert mounts.skipped_disks_inside("/mnt") == ["/mnt/pool"]
     assert mounts.has_unmeasured_inside("/mnt") is True
     assert mounts.disks_inside("/mnt/pool") == ["/mnt/pool/@"]
     assert mounts.skipped_disks_inside("/mnt/pool") == []
@@ -1289,8 +1293,9 @@ def test_btrfs_inplace_subvolume_under_pool_is_not_double_counted(tmp_path):
         "3 2 0:30 /@/.snapshots/1/snapshot /.snapshots/1/snapshot rw - btrfs /dev/sda2 rw\n"
     )
     mounts._load()
-    assert mounts.disks_inside("/") == ["/.snapshots"]
-    assert mounts.skipped_disks_inside("/") == ["/.snapshots/1/snapshot"]
+    assert mounts.disks_inside("/") == []
+    assert mounts.skipped_disks_inside("/") == ["/.snapshots"]
+    assert mounts.has_unmeasured_inside("/") is True
     assert mounts.disks_inside("/.snapshots") == ["/.snapshots/1/snapshot"]
     assert mounts.skipped_disks_inside("/.snapshots") == []
     assert mounts.has_unmeasured_inside("/.snapshots") is False
@@ -1308,16 +1313,167 @@ def test_btrfs_inplace_subvolume_under_pool_is_not_double_counted(tmp_path):
     assert mounts.skipped_disks_inside("/home") == ["/home/sub"]
     assert mounts.has_unmeasured_inside("/home") is True
 
-    # In-place Btrfs mount whose root strictly covers an already-seen subvolume is skipped with >=.
+    # Regular-dir Btrfs bind mount at / (not a subvolume) with pool at /mnt/pool is skipped >=.
     mounts_file.write_text(
         "1 0 0:30 /@/.snapshots/1/snapshot / rw - btrfs /dev/sda2 rw\n"
         "2 1 0:30 / /mnt/pool rw - btrfs /dev/sda2 rw\n"
         "3 2 0:30 /@ /mnt/pool/@ rw - btrfs /dev/sda2 rw\n"
     )
     mounts._load()
-    assert mounts.disks_inside("/") == ["/mnt/pool"]
-    assert mounts.skipped_disks_inside("/") == ["/mnt/pool/@"]
+    assert mounts.disks_inside("/") == []
+    assert mounts.skipped_disks_inside("/") == ["/mnt/pool"]
     assert mounts.has_unmeasured_inside("/") is True
 
 
+def test_common_distro_mount_tables(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    cases = [
+        # Ubuntu/Debian with /run, snap, and host-hunspell bind mount.
+        (
+            "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            "2 1 0:25 / /run rw - tmpfs tmpfs rw\n"
+            "3 1 7:1 / /snap/firefox/1 rw - squashfs /dev/loop1 ro\n"
+            "4 3 8:1 /usr/share/hunspell /snap/firefox/1/usr/share/hunspell rw - ext4 /dev/sda1 rw\n"
+            "5 1 8:2 / /home rw - ext4 /dev/sda2 rw\n",
+            [("/home", False), ("/home/me", False), ("/var", False), ("/usr", False)],
+            [],
+        ),
+        # Fedora Workstation (Btrfs root + home + /run).
+        (
+            "1 0 0:30 /root / rw - btrfs /dev/nvme0n1p3 rw\n"
+            "2 1 0:30 /home /home rw - btrfs /dev/nvme0n1p3 rw\n"
+            "3 1 0:25 / /run rw - tmpfs tmpfs rw\n"
+            "4 1 8:1 / /boot rw - ext4 /dev/nvme0n1p2 rw\n",
+            [("/home", False), ("/home/me", False), ("/var", False), ("/boot", False),
+             ("/usr", False)],
+            [],
+        ),
+        # openSUSE Tumbleweed/Leap (booted snapshot, /.snapshots, /var, /home, /usr/local, efi).
+        (
+            "1 0 0:30 /@/.snapshots/1/snapshot / rw - btrfs /dev/sda2 rw\n"
+            "2 1 0:30 /@/.snapshots /.snapshots rw - btrfs /dev/sda2 rw\n"
+            "3 1 0:30 /@/var /var rw - btrfs /dev/sda2 rw\n"
+            "4 1 0:30 /@/home /home rw - btrfs /dev/sda2 rw\n"
+            "5 1 0:30 /@/usr/local /usr/local rw - btrfs /dev/sda2 rw\n"
+            "6 1 0:30 /@/boot/grub2/x86_64-efi /boot/grub2/x86_64-efi rw - btrfs /dev/sda2 rw\n"
+            "7 1 0:25 / /run rw - tmpfs tmpfs rw\n",
+            [("/.snapshots", False), ("/home", False), ("/var", False), ("/usr", False),
+             ("/boot", False)],
+            [],
+        ),
+        # Arch Btrfs (@, @home, @pkg, @log).
+        (
+            "1 0 0:30 /@ / rw - btrfs /dev/sda2 rw\n"
+            "2 1 0:30 /@home /home rw - btrfs /dev/sda2 rw\n"
+            "3 1 0:30 /@pkg /var/cache/pacman/pkg rw - btrfs /dev/sda2 rw\n"
+            "4 1 0:30 /@log /var/log rw - btrfs /dev/sda2 rw\n"
+            "5 1 0:25 / /run rw - tmpfs tmpfs rw\n",
+            [("/home", False), ("/home/me", False), ("/var", False), ("/usr", False)],
+            [],
+        ),
+        # Fedora Silverblue (composefs / + /var/home).
+        (
+            "1 0 0:20 / / ro - overlay composefs ro\n"
+            "2 1 0:30 /root /sysroot rw - btrfs /dev/sda3 rw\n"
+            "3 1 0:30 /root/ostree/deploy/fedora/var /var rw - btrfs /dev/sda3 rw\n"
+            "4 3 0:30 /home /var/home rw - btrfs /dev/sda3 rw\n"
+            "5 1 0:25 / /run rw - tmpfs tmpfs rw\n",
+            [("/var/home", False), ("/var/home/me", False)],
+            [],
+        ),
+        # NixOS (/nix/store in-place bind mount stays exact).
+        (
+            "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            "2 1 8:1 /nix/store /nix/store ro - ext4 /dev/sda1 ro\n"
+            "3 1 0:25 / /run rw - tmpfs tmpfs rw\n",
+            [("/nix", False), ("/nix/store", False), ("/home", False)],
+            [("/nix", "/nix/store")],
+        ),
+    ]
+    for table, checks, not_skipped in cases:
+        mounts_file.write_text(table)
+        mounts = fs.Mounts(mounts_file, tmp_path / "block")
+        for path, expected_unmeasured in checks:
+            assert mounts.has_unmeasured_inside(path) is expected_unmeasured, (path, table)
+        for path, mount in not_skipped:
+            assert mount not in mounts.skipped_disks_inside(path), (path, mount)
 
+
+def test_zfs_datasets_group_by_pool_name(tmp_path):
+    block = tmp_path / "block"
+    drive = tmp_path / "devices/sda"
+    (drive / "queue").mkdir(parents=True)
+    (drive / "device").mkdir()
+    (drive / "queue/rotational").write_text("1\n")
+    block.mkdir()
+    (block / "8:0").symlink_to(drive)
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 0:42 / / rw - zfs rpool/ROOT/ubuntu rw\n"
+        "2 1 0:43 / /home rw - zfs rpool/USERDATA/home rw\n"
+        "3 1 0:44 / /tank rw - zfs tank/data rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, block)
+    assert mounts.disk("/") == ("zfs:rpool", True)
+    assert mounts.disk("/home") == ("zfs:rpool", True)
+    assert mounts.disk("/tank") == ("zfs:tank", True)
+
+
+def test_covered_file_bind_mount_and_shadowed_covering_source(tmp_path):
+    (tmp_path / "block").mkdir()
+    data = tmp_path / "data"
+    inside_file = data / "f"
+    bound_file = data / "f_copy"
+    outside_file = tmp_path / "outside"
+    data.mkdir()
+    inside_file.write_bytes(b"abc")
+    bound_file.write_bytes(b"abc")
+    outside_file.write_bytes(b"xyz")
+
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:1 {inside_file} {bound_file} rw - ext4 /dev/sda1 rw\n"
+        f"3 1 8:2 /ext {outside_file} rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert str(bound_file) in mounts.skipped_disks_inside(str(data))
+    assert str(outside_file) not in mounts.skipped_disks_inside(str(tmp_path))
+    assert mounts.has_unmeasured_inside(str(data)) is False
+
+    # Shadowed covering source: /data/x has sdc mounted over it, so bind /data/y -> sdb:/x
+    # is skipped with >= rather than undercounting sdb:/x with an exact total.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /data rw - ext4 /dev/sdb1 rw\n"
+        "3 2 8:3 / /data/x rw - ext4 /dev/sdc1 rw\n"
+        "4 2 8:2 /x /data/y rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert mounts.skipped_disks_inside("/data") == ["/data/y"]
+    assert mounts.has_unmeasured_inside("/data") is True
+
+    # Shadowed descendant of covering source: /data/x/sub covered by sdc, /data/y -> sdb:/x.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /data rw - ext4 /dev/sdb1 rw\n"
+        "3 2 8:3 / /data/x/sub rw - ext4 /dev/sdc1 rw\n"
+        "4 2 8:2 /x /data/y rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside("/data") is True
+
+    # Shadowed ancestor of covering source: /data/x covered by sdc, /data/y -> sdb:/x/sub.
+    mounts_file.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 8:2 / /data rw - ext4 /dev/sdb1 rw\n"
+        "3 2 8:3 / /data/x rw - ext4 /dev/sdc1 rw\n"
+        "4 2 8:2 /x/sub /data/y rw - ext4 /dev/sdb1 rw\n"
+    )
+    mounts._load()
+    assert mounts.has_unmeasured_inside("/data") is True
+
+
+def test_root_entry_parent_is_empty():
+    assert fs.Entry("/").parent == ""

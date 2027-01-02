@@ -29,7 +29,7 @@ limits. Its "Development" section says why the code is as it is: read that befor
   in `benchmark/README.md`. Never tune the code to the benchmark.
 - The README compares every folder size extension we know of, in its current release, so that a person sees what
   sets each apart. The full tables are in `COMPARISON.md`.
-- After 1.3 there are only fixes, until that project releases a new version. A size that
+- After 1.4 there are only fixes, until that project releases a new version. A size that
   stays wrong, or a freeze, is always worth one.
 - Ask before pushing. Work goes straight to `main`, without pull requests.
 
