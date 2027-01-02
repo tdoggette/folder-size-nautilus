@@ -4002,7 +4002,6 @@ def test_hidden_text_for_avoids_nested_mount_lstat_until_shown(extension, tmp_pa
             f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
             f"2 1 8:1 / {folder}/a_copy rw - ext4 /dev/sda1 rw\n")
         extension._mounts._load()
-        extension._mounts._non_dir.clear()
         monkeypatch.setattr(FakeVisibility, "showing", False)
         lstats = []
         real_lstat = os.lstat
@@ -4196,7 +4195,6 @@ def test_hidden_saved_rest_defers_nested_disk_lstat_until_shown(extension, tmp_p
             str(folder), (1000, False), (extension._since_boot() + 1800, which), soon=False)
 
         # Hidden _text_for must not call _go_on_resting or lstat nested DISK_FS mount.
-        extension._mounts._non_dir.clear()
         extension._mounts._plans.clear()
         lstats.clear()
         monkeypatch.setattr(FakeVisibility, "showing", False)
@@ -4246,7 +4244,7 @@ def test_hidden_mounts_changed_avoids_nested_disk_lstat(extension, tmp_path, mon
                             lambda p, *a, **kw: (lstats.append(str(p)), real_lstat(p, *a, **kw))[1])
         monkeypatch.setattr(FakeVisibility, "showing", False)
 
-        # Case 1: exact total with nested DISK_FS clears to PENDING without lstat on usb.
+        # Case 1: exact total with nested DISK_FS upgrades to >= without lstat on usb.
         mounts_file.write_text(
             f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
             f"2 1 8:2 / {usb} rw - ext4 /dev/sdb1 rw\n"
@@ -4254,8 +4252,8 @@ def test_hidden_mounts_changed_avoids_nested_disk_lstat(extension, tmp_path, mon
         extension._mounts._load()
         extension._mounts_changed()
         assert str(usb) not in lstats
-        assert entry.total is None
-        assert file.shown == fs.PENDING
+        assert entry.total == (1000, True)
+        assert file.shown == "≥ 1.0 kB"
 
         # Case 2: resting >= total with nested HDD keeps >= and rest without lstat on usb.
         entry.total = (1000, True)
@@ -4312,5 +4310,161 @@ def test_repointed_symlink_to_missing_child_shows_unknown_and_recovers(extension
     extension._mounts._real_at = 0
     extension._request(entry, changed=True)
     assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+
+
+def test_mounts_changed_ignores_closed_entries_and_clears_left_alone(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "closed"
+    make(folder / "f", 1000)
+    entry = fs.Entry(str(folder))
+    entry.real = str(folder)
+    entry.mounts = extension._mounts.around(entry.real)
+    extension._entries[entry.path] = entry
+    showing_calls, locate_calls = [], []
+    orig_showing = extension._visibility.showing_in
+    orig_locate = extension._mounts.locate
+    monkeypatch.setattr(extension._visibility, "showing_in",
+                        lambda p: (showing_calls.append(p), orig_showing(p))[1])
+    monkeypatch.setattr(extension._mounts, "locate",
+                        lambda p: (locate_calls.append(p), orig_locate(p))[1])
+
+    # Unrelated mount change must not query visibility or locate() for closed entries.
+    extension._mounts_changed()
+    assert not showing_calls
+    assert not locate_calls
+
+    # Own mount change on a closed left_alone entry clears left_alone.
+    entry.left_alone = True
+    entry.mounts = (("/", ("ext4", (b"8:1", b"/"), "8:1", "/dev/sda1")), [])
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda _p: (("/", ("ext4", (b"8:2", b"/"), "8:2", "/dev/sdb1")), []))
+    extension._mounts_changed()
+    assert entry.left_alone is False
+
+
+def test_visible_skips_sibling_disk_probe_when_column_hidden(extension, tmp_path, monkeypatch):
+    parent = tmp_path / "parent"
+    a, b = parent / "a", parent / "b"
+    make(a / "f", 1000)
+    make(b / "f", 1000)
+    fa, fb = show(extension, a), FakeFile(str(b))
+    extension.update_file_info(fb)
+    assert run_until(lambda: idle(extension) and fa.shown == "1.0 kB")
+    extension.get_background_items(FakeFile(str(a)))
+    entry_a = extension._entries[str(a)]
+    entry_b = extension._entries[str(b)]
+    entry_b.refs.clear()   # simulate Nautilus dropping sibling b
+
+    probed = []
+    orig_is_there = extension._is_there
+    monkeypatch.setattr(extension, "_is_there",
+                        lambda e: (probed.append(e.path), orig_is_there(e))[1])
+    monkeypatch.setattr(FakeVisibility, "showing", False)
+    assert extension._visible(entry_a) is False
+    assert not probed
+
+
+def test_overmount_missing_dir_transitions_pending_to_unknown(extension, tmp_path):
+    mnt = tmp_path / "mnt"
+    photos = mnt / "photos"
+    make(photos / "pic", 500)
+    file = show(extension, photos)
+    assert run_until(lambda: idle(extension) and file.shown == "500 bytes")
+    entry = extension._entries[file.path]
+
+    # Overmount cleared identity/total and displayed PENDING; missing folder must show UNKNOWN.
+    extension._reset(entry, clear_identity=True, clear_total=True, clear_display=True)
+    assert file.shown == fs.PENDING
+    photos.rename(tmp_path / "photos_gone")
+    extension._request(entry)
+    assert file.shown == fs.UNKNOWN
+
+    # Non-repointed Nautilus 50 rename with an existing displayed size keeps the old size.
+    file.add_string_attribute(fs.ATTRIBUTE, "500 bytes")
+    entry.identity = None
+    extension._request(entry)
+    assert file.shown == "500 bytes"
+
+
+def test_nested_disk_shadowed_by_tmpfs_clears_hdd_total_and_rest(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "hdd"
+    sub = folder / "sub"
+    usb = sub / "usb"
+    make(folder / "a", 1000)
+    usb.mkdir(parents=True)
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text(
+        f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        f"2 1 8:2 / {usb} rw - ext4 /dev/sdb1 rw\n")
+    orig_source = extension._mounts._source
+    extension._mounts._source = open(mounts_file, "rb")
+    extension._mounts._load()
+    try:
+        monkeypatch.setattr(extension._mounts, "disk_to_spare", lambda _p: ("sda", True))
+        file = show(extension, folder)
+        assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+        entry = extension._entries[file.path]
+        entry.total = (10 ** 9, False)
+        entry.text = fs.format_total(10 ** 9, False)
+        entry.next_scan = time.monotonic() + 3600
+
+        # Rapidly mounting tmpfs at sub and usb beneath it shadows usb out of _disk_mounts.
+        mounts_file.write_text(
+            f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            f"2 1 0:20 / {sub} rw - tmpfs tmpfs rw\n"
+            f"3 2 8:2 / {usb} rw - ext4 /dev/sdb1 rw\n")
+        extension._mounts._load()
+        extension._mounts_changed()
+        assert entry.total is None
+        assert entry.next_scan == 0
+    finally:
+        extension._mounts._source.close()
+        extension._mounts._source = orig_source
+        extension._mounts._load()
+
+
+def test_reap_watches_cancels_orphaned_timer_on_closed_watchless_entry(extension, tmp_path):
+    folder = tmp_path / "d"
+    folder.mkdir()
+    entry = fs.Entry(str(folder))
+    entry.real = str(folder)
+    extension._entries[entry.path] = entry
+    extension._wait(entry, 3600)
+    timer = entry.timer
+    assert timer != 0 and not entry.watches and not entry.files()
+    extension._reap_watches()
+    assert entry.timer == 0
+    assert GLib.MainContext.default().find_source_by_id(timer) is None
+
+
+def test_follow_renamed_skips_redundant_write_and_updates_last_result(extension, tmp_path, monkeypatch):
+    old_dir = tmp_path / "old"
+    new_dir = tmp_path / "new"
+    make(new_dir / "f", 1000)
+    file = FakeFile(str(new_dir))
+    entry = fs.Entry(str(old_dir))
+    entry.refs.append(file.weak_ref())
+    extension._entries[entry.path] = entry
+    writes = []
+    orig_add = file.add_string_attribute
+    monkeypatch.setattr(file, "add_string_attribute",
+                        lambda attr, val: (writes.append(val), orig_add(attr, val))[1])
+    monkeypatch.setattr(extension, "_text_for", lambda _f: "1.0 kB")
+
+    # Same text already shown -> no redundant write.
+    file.add_string_attribute(fs.ATTRIBUTE, "1.0 kB")
+    writes.clear()
+    extension._last_result = 0
+    extension._follow_renamed(entry)
+    assert writes == []
+    assert extension._last_result == 0
+
+    # Different text -> writes attribute and updates _last_result.
+    entry.refs.append(file.weak_ref())
+    file.add_string_attribute(fs.ATTRIBUTE, "2.0 kB")
+    writes.clear()
+    extension._follow_renamed(entry)
+    assert writes == ["1.0 kB"]
+    assert extension._last_result > 0
+
 
 

@@ -16,26 +16,29 @@ What changed for people who use this. The newest version is first. To update, ru
 - On systems with a hard drive, separate datasets of the same ZFS pool now take turns one at a time instead of being
   measured side by side.
 - When mounts change inside a folder that is being measured, the old measurement stops right away. On a hard drive,
-  if no local disk inside changed and a `≥` size is already shown or now applies (for example, as containers start
-  and stop), the folder keeps resting instead of waking the drive again; if a local disk inside is mounted,
-  unmounted, or changed, it measures again.
+  if no local disk inside changed and the folder already has a size that is or becomes `≥` (for example, as
+  containers start and stop), it keeps resting instead of waking the drive again; if it has no size yet, or a
+  local disk inside is mounted, unmounted, or changed, it measures again.
 
 ### Fixed
 - Pressing F5 during a folder's rest period now measures the folder once the rest ends instead of being ignored.
-- Opening virtual locations such as Trash, Recent, or `smb://` no longer starts background measurements of
+- Opening Trash, Recent, or network locations such as `smb://` no longer starts background measurements of
   previously opened local folders, and `/` is never measured.
 - Moving a mount over an existing one (including moving a network share onto a local disk) or mounting a disk over
   a folder with other mounts inside it now follows what is actually mounted there, so hidden mounts can't leave
   files out and moved shares are recognised as such.
 - A link pointing inside a network share with `..` steps in it no longer drifts back onto an unrelated local folder,
-  and non-system mounts inside system folders such as a chroot's `/dev` or `/proc` now mark the folder `≥` instead
-  of being left out quietly.
+  and non-system mounts inside system folders such as a container's or chroot's `/dev` or `/proc` now mark the
+  folder `≥` instead of being left out quietly.
 - When a mount changes in a folder reached through a link, the extension notices the new target while measuring or
   once the folder is shown, without reading links on disk while it is idle and out of view; folders that weren't
   measured (such as network drives or exFAT hard drives) refresh properly after their mount changes.
-- A failed measurement no longer saves an old size or long rest to disk, resetting a folder's rest no longer leaves
-  an older wait timer behind, and stopping or discarding a measurement after a mount change no longer skips later
-  mount changes, leaves a stale exact size shown, or ignores hard-drive rest.
+- Repointing a link or mounting another disk over a folder so it no longer exists now shows `?` instead of keeping
+  the old exact size or staying stuck on `…`.
+- A failed measurement no longer saves an old size or long rest to disk, and resetting a folder's rest no longer
+  leaves an older wait timer behind.
+- Stopping or discarding a measurement after a mount change no longer skips later mount changes, leaves a stale
+  exact size shown, or ignores hard-drive rest.
 - After an update, before you restart Nautilus, the running extension no longer keeps checking in the background
   for folders that aren't open, and a renamed folder in Nautilus 50 no longer flashes `?` while waiting for Nautilus
   to update its path.

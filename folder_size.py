@@ -508,7 +508,7 @@ LOOK_TIME = 1             # seconds between looks at whether anybody can see wha
 RETURN_LOOKS = 60         # it goes on if the column is back within this many looks
 HIDDEN_LOOKS = 2          # after this many looks without the column, measuring stops
 TOGETHER = 1              # seconds: scans that have to wait start together this often
-RENAME_LOOKS = 7          # how often, with that pause, to look whether Nautilus has renamed files
+RENAME_LOOKS = 7          # how often, with WATCH_PAUSE, to look whether Nautilus has renamed files
 ECHO_TIME = 3             # Nautilus reacts to a new result for up to this long
 
 PENDING, UNKNOWN, NOT_MEASURED = "…", "?", "—"
@@ -593,7 +593,6 @@ class Mounts:
         self._spins = None  # not looked yet
         self._found = {}    # directory: its row in the table
         self._real = {}     # directory: where it really is
-        self._non_dir = {}  # mount point: whether it is not a directory
         self._inside = {}   # directory, "" for "/": the mounts somewhere inside it, with their rows
         self._plans = {}
         # The way to a disk that is mounted inside a share leads through the server. What the system
@@ -907,16 +906,6 @@ class Mounts:
                    and (self._to_spare(self._all_drives(drive)) or (0, False))[1]
                    for drive in drives)
 
-    def _is_non_dir_mount(self, point, fstype):
-        if fstype not in DISK_FS:
-            return False
-        if point not in self._non_dir:
-            try:
-                self._non_dir[point] = S_IFMT(os.lstat(point).st_mode) != S_IFDIR
-            except OSError:
-                self._non_dir[point] = False
-        return self._non_dir[point]
-
     @staticmethod
     def _root_covers(outer_root, inner_root):
         return outer_root == inner_root or inner_root.startswith(outer_root.rstrip(b"/") + b"/")
@@ -942,16 +931,14 @@ class Mounts:
     def _blocked_mounts(self, ordered):
         fixed_blocked = {point.rstrip("/") + "/" for point, fstype, *_ in ordered
                          if fstype not in DISK_FS}
-        non_dir, scattered = set(), set()
+        scattered = set()
         for point, fstype, identity, *where in ordered:
             if fstype not in DISK_FS or any(point.startswith(p) for p in fixed_blocked):
                 continue
-            if self._is_non_dir_mount(point, fstype):
-                non_dir.add(point)
-            elif self._scattered(fstype, identity, *where):
+            if self._scattered(fstype, identity, *where):
                 scattered.add(point)
                 fixed_blocked.add(point.rstrip("/") + "/")
-        return fixed_blocked, non_dir, scattered
+        return fixed_blocked, scattered
 
     @staticmethod
     def _has_unmeasured_other(mounts, fixed_blocked):
@@ -985,7 +972,7 @@ class Mounts:
         own_id = (own[0], fs_P) if fs_P is not None else own
 
         ordered = sorted(mounts, key=lambda m: (m[0].count("/"), len(m[2][1])))
-        fixed_blocked, non_dir, scattered = self._blocked_mounts(ordered)
+        fixed_blocked, scattered = self._blocked_mounts(ordered)
         seen = [own_id] if (fstype_P in DISK_FS and own_id) else []
         included, skipped, skipped_prefixes = set(), set(), []
         unmeasured = False
@@ -999,21 +986,18 @@ class Mounts:
                 continue
             if any(point.startswith(p) for p in skipped_prefixes):
                 continue
-            is_non_dir = point in non_dir
             inplace = self._is_inplace(point, identity)
-            if inplace and (is_non_dir or fstype != "btrfs"):
+            if inplace and fstype != "btrfs":
                 continue
             if any(d == identity[0] and (
                     self._root_covers(identity[1], r)
                     or (not (inplace and fstype == "btrfs") and self._root_covers(r, identity[1])))
                    for d, r in seen):
                 skipped.add(point)
-                if not is_non_dir:
-                    skipped_prefixes.append(point.rstrip("/") + "/")
+                skipped_prefixes.append(point.rstrip("/") + "/")
                 unmeasured = True
                 continue
-            if not is_non_dir:
-                included.add(point)
+            included.add(point)
             seen.append(identity)
 
         if not unmeasured:
@@ -1035,7 +1019,7 @@ class Mounts:
         return plan
 
     def disks_inside(self, path):
-        """Mount points reachable below path that the helper must enter across a device boundary."""
+        """Mount points reachable below path that the helper must enter."""
         return self._mount_plan(path)[0]
 
     def skipped_disks_inside(self, path):
@@ -1143,7 +1127,7 @@ class Entry:
         self.total = total     # the last result: (size, partial), or None
         self.text = format_total(*total) if total else None
         self.measured_at = 0   # when the last scan began, monotonic nanoseconds
-        self.next_scan = 0     # not measured again before this time
+        self.next_scan = 0     # not measured again before this time, monotonic seconds
         self.busy = False      # waiting to be measured, or being measured
         self.changed = False   # changed since that began
         self.timer = 0
@@ -1944,13 +1928,6 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         entry.left_alone = False
         if entry.mounts is None and not entry.busy:
             entry.mounts = self._mounts.around(entry.real)
-        if (entry.total and not entry.total[1] and self._showing(entry)
-                and self._mounts.has_unmeasured_inside(entry.real)):
-            entry.total = (entry.total[0], True)
-            entry.text = format_total(*entry.total)
-            entry.next_scan = 0
-            self._cancel_timer(entry)
-            self._set_files_text(entry, entry.text, skip=file)
         entry.add_file(file)
         self._request(entry, changed=True)
         return entry.text or PENDING
@@ -1990,15 +1967,18 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
         reason to throw away what has been measured so far."""
         if not entry.parent:
             return False
-        if self._in_folder(entry):
+        in_folder = self._in_folder(entry)
+        if in_folder:
             entry.shown_in = None if entry.parent == self._folder else self._folder
-        elif self._is_open(entry):
+        if not (self._visibility.showing_in(entry.parent)
+                or bool(entry.shown_in) and self._visibility.showing_in(entry.shown_in)):
+            return False
+        if not in_folder and self._is_open(entry):
             beside = [other for other in self._entries.values()
                       if other.parent == entry.parent and other is not entry]
             if not any(other.files() for other in beside) and any(map(self._is_there, beside)):
                 return False   # Nautilus let go of those, so no window shows them or this
-        return (self._visibility.showing_in(entry.parent)
-                or bool(entry.shown_in) and self._visibility.showing_in(entry.shown_in))
+        return True
 
     def _request(self, entry, changed=False):
         if not self._showing(entry):
@@ -2035,8 +2015,11 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                     info = os.lstat(real)
                 except FileNotFoundError:
                     self._look_for_renamed()
-                    if repointed and not entry.left_alone:
-                        self._set_files_text(entry, UNKNOWN)
+                    if not entry.left_alone:
+                        for file in entry.files():
+                            if repointed or file.get_string_attribute(ATTRIBUTE) == PENDING:
+                                file.add_string_attribute(ATTRIBUTE, UNKNOWN)
+                                self._last_result = time.monotonic()
                     return
                 except OSError:
                     pass
@@ -2142,29 +2125,21 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     @staticmethod
     def _disk_mounts(mounts):
-        return {m[:3] for m in mounts[1] if m[1] in DISK_FS} if mounts else set()
+        if not mounts:
+            return set()
+        blocked = [m[0].rstrip("/") + "/" for m in mounts[1] if m[1] not in DISK_FS]
+        return {m[:3] for m in mounts[1]
+                if m[1] in DISK_FS and not any(m[0].startswith(p) for p in blocked)}
 
-    def _mount_change(self, entry, real, old_mounts, new_mounts, own_changed=False, active=True):
+    def _mount_change(self, entry, real, old_mounts, new_mounts, own_changed=False):
         own_changed = own_changed or old_mounts is None or old_mounts[0] != new_mounts[0]
         disk_changed = (own_changed
                         or self._disk_mounts(old_mounts) != self._disk_mounts(new_mounts))
         exact = bool(entry.total and not entry.total[1])
-        has_disks = any(m[1] in DISK_FS for m in new_mounts[1])
         mark_partial = (exact and not disk_changed and not entry.left_alone
-                        and (active or not has_disks)
                         and self._mounts.has_unmeasured_inside(real))
         clear_total = disk_changed or (exact and not mark_partial)
-        if not clear_total and bool(entry.total):
-            if active or not has_disks:
-                keep_rest = self._mounts.disk_to_spare(real)[1]
-            elif entry.busy or not entry.rest_checked or entry.next_scan > time.monotonic():
-                keep_rest = (self._mounts.disk(real)[1]
-                             or any(self._mounts.disk(m[0])[1]
-                                    for m in new_mounts[1] if m[1] in DISK_FS))
-            else:
-                keep_rest = False
-        else:
-            keep_rest = False
+        keep_rest = not clear_total and bool(entry.total) and self._mounts.disk_to_spare(real)[1]
         return own_changed, mark_partial, clear_total, keep_rest
 
     def _show_result(self, entry, size, partial=False, milliseconds=0, complete=False,
@@ -2180,23 +2155,18 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
                 own_changed, mark_partial, clear_total, keep_rest = self._mount_change(
                     entry, entry.real, old_mounts, new_mounts)
                 entry.mounts = new_mounts
-                if own_changed:
-                    entry.identity = None
                 if keep_rest:
                     entry.next_scan = max(
                         entry.next_scan,
                         time.monotonic() + self._rest_for(entry, milliseconds / 1000))
-                else:
-                    entry.next_scan = 0
-                    self._cancel_timer(entry)
-                if clear_total:
-                    entry.total = entry.text = None
-                    self._set_files_text(entry, PENDING)
-                elif mark_partial:
+                self._reset(entry, clear_identity=own_changed, clear_total=clear_total,
+                            clear_display=clear_total, keep_rest=keep_rest)
+                if mark_partial:
                     entry.total = (entry.total[0], True)
                     entry.text = format_total(*entry.total)
                     self._set_files_text(entry, entry.text)
-            self._unwatch(entry)
+            else:
+                self._unwatch(entry)
             self._follow_renamed(entry)
             if not entry.files():
                 self._maybe_renamed(entry)
@@ -2270,7 +2240,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
     def _mounts_changed(self):
         invalidate = []
         for entry in list(self._entries.values()):
-            old_real, showing = entry.real, self._showing(entry)
+            old_real, showing = entry.real, bool(entry.files()) and self._showing(entry)
             active = showing or entry.busy
             if not active and entry.path != old_real:
                 self._unwatch(entry)   # re-locate when shown again
@@ -2279,7 +2249,7 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
             if real == old_real and old_mounts == mounts:
                 continue
             own_changed, mark_partial, clear_total, keep_rest = self._mount_change(
-                entry, real, old_mounts, mounts, real != old_real, active=active)
+                entry, real, old_mounts, mounts, real != old_real)
             entry.real, entry.mounts = real, mounts
             if entry.busy:
                 if keep_rest:
@@ -2322,10 +2292,13 @@ class FolderSizeNautilusExtension(GObject.GObject, Nautilus.ColumnProvider,
 
     def _reap_watches(self, skip_busy=False):
         for entry in self._entries.values():
-            if entry.watches and not entry.files() and not (skip_busy and entry.busy):
-                if entry.renamed_files():
-                    self._maybe_renamed(entry)
-                self._unwatch(entry)
+            if not entry.files() and not (skip_busy and entry.busy):
+                if entry.watches:
+                    if entry.renamed_files():
+                        self._maybe_renamed(entry)
+                    self._unwatch(entry)
+                elif entry.timer and not entry.renamed_files():
+                    self._cancel_timer(entry)
 
     def _follow_renamed(self, entry):
         """Nautilus 50 doesn't call update_file_info for a file that was renamed."""

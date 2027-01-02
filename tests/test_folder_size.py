@@ -655,17 +655,17 @@ def test_disjoint_bind_mounts_and_regular_file_bind_mounts(tmp_path, monkeypatch
         f"5 1 8:2 /dir2 {d2} rw - ext4 /dev/sdb1 rw\n"
     )
     mounts = fs.Mounts(tmp_path / "mounts", tmp_path / "block")
-    assert mounts.disks_inside(str(tmp_path)) == [str(d1), str(d2)]
+    assert mounts.disks_inside(str(tmp_path)) == [str(reg), str(d1), str(d2)]
     assert mounts.skipped_disks_inside(str(tmp_path)) == []
     assert not mounts.has_unmeasured_inside(str(tmp_path))
 
-    # exfat HDD regular-file bind mount must not trigger false >=
+    # Without _is_non_dir_mount, an exFAT HDD regular-file bind mount is conservatively skipped >=.
     (tmp_path / "mounts").write_text(
         f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
         f"2 1 8:2 /big.bin {reg} rw - exfat /dev/sdb1 rw\n"
     )
     mounts._load()
-    assert not mounts.has_unmeasured_inside(str(tmp_path))
+    assert mounts.has_unmeasured_inside(str(tmp_path)) is True
 
 
 def test_team_finish_survives_dead_worker_eof(tmp_path, monkeypatch):
@@ -1827,4 +1827,63 @@ def test_around_includes_mount_point_for_same_root_overmounts(tmp_path):
     assert mounts.around("/home/me/mnt") != before_mnt
     assert mounts.around("/home/me/box/sub") != before_sub
     assert mounts._mount_plan("/home/me/box/sub") == ([], ["/home/me/box/sub/bind"], True)
+
+
+def test_disk_mounts_excludes_disks_shadowed_by_non_disk_mount():
+    mounts = (
+        ("/", ("ext4", (b"8:1", b"/"), "8:1", "/dev/sda1")),
+        [
+            ("/hdd/dir/sub", "tmpfs", (b"0:20", b"/"), "0:20", "tmpfs"),
+            ("/hdd/dir/sub/usb", "ext4", (b"8:2", b"/"), "8:2", "/dev/sdb1"),
+            ("/hdd/dir/other", "ext4", (b"8:3", b"/"), "8:3", "/dev/sdc1"),
+        ],
+    )
+    assert fs.FolderSizeNautilusExtension._disk_mounts(mounts) == {
+        ("/hdd/dir/other", "ext4", (b"8:3", b"/"))
+    }
+
+
+def test_walk_catches_non_root_device_mismatch_as_read_error(tmp_path, monkeypatch):
+    sub = tmp_path / "d/sub"
+    sub.mkdir(parents=True)
+    (sub / "f").write_bytes(b"x" * 1000)
+    real_fstat = os.fstat
+
+    class FakeStat:
+        def __init__(self, info, dev):
+            self.st_dev = dev
+            self.st_ino = info.st_ino
+            self.st_mode = info.st_mode
+
+    # Return a different st_dev when fstat() runs on the opened subdir fd.
+    target_ino = os.lstat(sub).st_ino
+    monkeypatch.setattr(os, "fstat", lambda fd: (
+        FakeStat(info, info.st_dev + 1) if (info := real_fstat(fd)).st_ino == target_ino else info))
+    res = list(fs.measure([str(tmp_path / "d")], 1))
+    _, (size, partial, _ms, complete, _dirs) = [item for item in res if isinstance(item, tuple)][0]
+    assert size == 0
+    assert partial is True
+    assert complete is False
+
+
+def test_mounts_changed_skips_callback_when_load_fails(tmp_path, monkeypatch):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+    mounts_file.write_text("1 0 8:1 / / rw - ext4 /dev/sda1 rw\n")
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    called = []
+    mounts.on_change = lambda: called.append(1)
+
+    orig_load = mounts._load
+    monkeypatch.setattr(mounts, "_load", lambda: (_ for _ in ()).throw(OSError("boom")))
+    assert mounts._changed() == fs.GLib.SOURCE_CONTINUE
+    assert called == []
+
+    monkeypatch.setattr(mounts, "_load", lambda: (_ for _ in ()).throw(ValueError("bad")))
+    assert mounts._changed() == fs.GLib.SOURCE_CONTINUE
+    assert called == []
+
+    monkeypatch.setattr(mounts, "_load", orig_load)
+    assert mounts._changed() == fs.GLib.SOURCE_CONTINUE
+    assert called == [1]
 

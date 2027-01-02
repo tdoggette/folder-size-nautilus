@@ -51,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/tdoggette/folder-size-nautilus/main
 |---|---|
 | `1.2 GB` | Total size of the files inside. A file with several hard links counts once. |
 | `≥ 1.2 GB` | Part of the folder can't be read or isn't included, so the real total may be larger. |
-| `…` | Being measured for the first time. |
+| `…` | Being measured, with no earlier size to show. |
 | as in the Size column, such as `12 items` or `—` | Not measured: `/`, a link, a system folder such as `/proc`, anything on a network drive, or a folder on a hard drive with exFAT or FAT. |
 | `?` | Measuring failed and no earlier size is known, or the folder has gone. Also for new folders after an update, until you restart Nautilus. |
 
@@ -61,8 +61,8 @@ DVDs and images of them (ISO and UDF files), SquashFS and EROFS images (such as 
 folders kept in memory (`tmpfs`, `ramfs`), network shares, local disks mounted inside an
 unmeasured or system folder (such as `tmpfs`, `autofs`, or `/dev`) within it, and whatever else
 [can have a server behind it](#limits). Folders containing those (other than system folders such as
-`/proc` or empty `autofs` points), duplicate or overlapping mounts, or unmounted Btrfs subvolumes
-are marked `≥`, without stopping the measured parts from updating by themselves.
+`/proc`, `/dev` or `autofs` with nothing else mounted inside them), duplicate or overlapping mounts,
+or unmounted Btrfs subvolumes are marked `≥`, without stopping the measured parts from updating by themselves.
 
 ## Limits
 
@@ -125,8 +125,8 @@ are marked `≥`, without stopping the measured parts from updating by themselve
   skipped and the folder is marked `≥` rather than counting it twice or risking a wrong size.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
-- **Unreadable folders.** Folders your account can't open are marked `≥`, and changes deeper inside
-  such a folder show after a click. Rootless container tools such as Podman, Toolbox and Distrobox
+- **Unreadable folders.** Folders your account can't open — or that contain something it can't open — are marked `≥`,
+  and changes deeper inside such a folder show after a click. Rootless container tools such as Podman, Toolbox and Distrobox
   keep files under your home folder belonging to other user IDs, so your home folder usually shows
   `≥` if you use them.
 
@@ -250,9 +250,10 @@ but one with exFAT, which is left alone since 1.3.4.
   count as work. But waiting for a backup to leave it a turn does: it can't be told from a slow
   drive, and a longer rest is right for a busy one. A hard drive mounted inside a folder counts too.
   Failed scans, and hard-drive scans stopped by an inside mount change when no local disk inside
-  changed and a `≥` size is already shown or now applies, rest in memory using elapsed time
-  without saving a stale size or rest to disk; scans interrupted by leaving a folder or hiding
-  the column don't rest.
+  changed and an earlier size stays shown as `≥` (already `≥` or now marked `≥`), rest in memory
+  using elapsed time without saving a stale size or rest to disk; resting hard-drive folders also
+  keep resting across non-disk mount changes inside them (just as with file edits during rest).
+  Scans interrupted by leaving a folder or hiding the column don't rest.
 - **Rests outlive Nautilus.** It ends soon after its last window is closed. Without a saved rest,
   opening a folder again read it all from the drive again. Linux gives each disk a new number when
   it is plugged in, so a rest doesn't count for a drive that was away: another computer may

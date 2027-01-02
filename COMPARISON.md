@@ -180,7 +180,7 @@ Below is its version 1.2.0. Its development version has caught up with many smal
 | | **The column** | | |
 | 1 | Sorts by real size | yes | yes |
 | 2 | Sizes of files in the same column | yes | no, as Nautilus's Size column has them |
-| 3 | Updates while you watch | any depth, up to 4,096 directories (including itself) and 16,384 in all, or a quarter of your system's limit if that is lower | any depth in folders with up to 32 directories, otherwise the top level |
+| 3 | Updates while you watch | any depth, up to 16,384 directories in all (or a quarter of your system's limit if that is lower), and a quarter of that per folder (including itself) | any depth in folders with up to 32 directories, otherwise the top level |
 | 4 | Shows the last known sizes after a restart | up to 4,096 | up to 1,000,000, adjustable |
 | 5 | File with several hard links | counted once, like `du` | counted for each link, like Properties |
 | 6 | Folder that can't be fully read | marked `≥` | not marked |
