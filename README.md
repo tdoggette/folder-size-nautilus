@@ -115,11 +115,12 @@ are marked `≥`, without stopping the measured parts from updating by themselve
 - **A second window inside.** If one window is inside a folder that another window shows, its size
   there updates by itself only if there are other folders next to it. Otherwise, click.
 - **Other disks.** Separate partitions of the same physical disk, separate Btrfs subvolumes
-  (such as snapshots), non-overlapping bind mounts of different folders, and in-place bind
-  mounts are each counted. If the same filesystem or subfolder is mounted more than once inside
-  a folder, extra copies are skipped. Overlapping or ambiguous bind mounts, and skipped mounts
-  with other mounts underneath, are skipped and mark the folder `≥` instead of risking a
-  wrong exact size.
+  that don't overlap in path (plus a top-level pool or `.snapshots` mounted at `/`), and
+  non-overlapping bind mounts of different folders are each counted once; in-place bind mounts
+  are counted once where they sit. If the same filesystem or subfolder is mounted more than
+  once inside a folder, extra copies are skipped. Overlapping or ambiguous bind mounts
+  (including nested Btrfs subvolumes mounted elsewhere), and skipped mounts with other mounts
+  underneath, are skipped and mark the folder `≥` instead of risking a wrong exact size.
 - **Btrfs.** Subvolumes that aren't mounted separately, such as snapshots, aren't counted, and
   folders containing them are marked `≥`.
 

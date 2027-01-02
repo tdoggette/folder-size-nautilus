@@ -332,15 +332,18 @@ def test_stopping_the_helper_stops_its_workers(tmp_path):
     for i in range(40):
         for j in range(100):
             (tmp_path / "d" / str(i) / (f"{j}" * 60)).mkdir(parents=True)
+    tiny = tmp_path / "tiny"
+    tiny.mkdir()
     scanner = fs.Scanner(fs.Mounts(), lambda _entry: True, None, None)
+    check = subprocess.run([*scanner._command, fs.__version__, "9999", "1", "0", "0", "0", "1",
+                            str(tiny)], capture_output=True, check=False)
+    assert check.returncode == 0 and check.stderr == b""
     for delay in range(12):
-        with subprocess.Popen([*scanner._command, fs.__version__, "9999", "4", "0", "0", "0",
+        with subprocess.Popen([*scanner._command, fs.__version__, "9999", "4", "0", "0", "0", "1",
                                *[str(tmp_path / "d")] * 9],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as helper:
             time.sleep(delay / 100)
-            if delay == 0:
-                assert helper.poll() is None, helper.stderr.read().decode(errors="replace")
-            elif helper.poll() is not None:
+            if helper.poll() is not None:
                 assert helper.returncode == 0, helper.stderr.read().decode(errors="replace")
             helper.kill()
             start = time.monotonic()
@@ -1519,7 +1522,7 @@ def test_a_disk_mounted_twice_inside_counts_once(extension, tmp_path, monkeypatc
     def included_in(command):
         start_idx = command.index(str(extension._scanner.max_directories)) + 2
         skipped, included = map(int, command[start_idx:start_idx + 2])
-        first_inc = start_idx + 3 + skipped
+        first_inc = start_idx + 4 + skipped
         return command[first_inc:first_inc + included]
 
     of_all = [command for command in commands if paths[0] in command]
@@ -1784,7 +1787,7 @@ def test_a_pause_is_not_counted_as_work(tmp_path):
         "os.scandir = lambda path: time.sleep(0.05) or scandir(path); "
     helper = subprocess.Popen(
         [sys.executable, "-c", slow + fs.HELPER, os.path.dirname(fs.__file__),
-         fs.__version__, "100", "1", "0", "0", "0", str(tmp_path / "d")],
+         fs.__version__, "100", "1", "0", "0", "0", "1", str(tmp_path / "d")],
         stdout=subprocess.PIPE)
     time.sleep(0.6)   # it takes 1 s
     helper.send_signal(signal.SIGSTOP)
@@ -1882,7 +1885,7 @@ def test_the_helper_leaves_room_for_other_programs(tmp_path):
     command = "import os, sys; sys.path.insert(0, sys.argv.pop(1)); import folder_size as fs; " \
         "fs.main(*sys.argv[1:]); print(os.nice(0), file=sys.stderr)"
     ended = subprocess.run([sys.executable, "-", os.path.dirname(fs.__file__),
-                            fs.__version__, "9", "1", "0", "0", "0", str(tmp_path)],
+                            fs.__version__, "9", "1", "0", "0", "0", "1", str(tmp_path)],
                            input=command.encode(), capture_output=True, check=True)
     assert int(ended.stderr.split()[-1]) == os.nice(0) + fs.NICENESS
 
@@ -2911,11 +2914,13 @@ def test_watches_respect_limit_strictly_without_reclaim_borrowing(tmp_path):
     ea = fs.Entry(str(tmp_path / "ea"))
     eb = fs.Entry(str(tmp_path / "eb"))
     assert watches.watch(ea, dirs[:3])
-    kb = set()
-    assert watches.watch_more(eb, dirs[3:6], kb, 4) is False
+    ka = set()
+    # Calling watch_more on ea (which already owns 3 watches) must not borrow against them.
+    assert watches.watch_more(ea, dirs[3:6], ka, 4) is False
     assert len(watches) == 4
-    assert len(kb) == 1
+    assert len(ka) == 1
     # Co-owning existing watches adds zero kernel watches.
+    kb = set()
     assert watches.watch_more(eb, dirs[:2], kb, 4) is True
     assert len(watches) == 4
 
@@ -2941,7 +2946,7 @@ def test_scanner_passes_skipped_disks_into_helper_skip(extension, tmp_path, monk
     cmd = commands[0]
     start_idx = cmd.index(str(extension._scanner.max_directories)) + 2
     skipped = int(cmd[start_idx])
-    skip_slice = cmd[start_idx + 3:start_idx + 3 + skipped]
+    skip_slice = cmd[start_idx + 4:start_idx + 4 + skipped]
     assert str(same) in skip_slice
 
 
@@ -3056,36 +3061,57 @@ def test_watch_level_drops_old_watches_on_first_level_and_ignores_stale_generati
     assert entry.watches == live_job.watches[0]
 
 
-def test_helper_crash_on_hdd_does_not_persist_stale_size_or_long_rest(
+def test_helper_crash_on_hdd_rests_in_memory_without_saving_and_retries_changed(
         extension, tmp_path, monkeypatch):
     folder = tmp_path / "hdd"
     make(folder / "a", 1000)
     monkeypatch.setattr(fs, "MIN_INTERVAL", 2)
+    monkeypatch.setattr(fs, "SPINNING_FACTOR", 50)
+    monkeypatch.setattr(fs, "SPINNING_MAX_INTERVAL", 3600)
     monkeypatch.setattr(extension._mounts, "disk_to_spare", lambda _p: ("sda", True))
     monkeypatch.setattr(extension._mounts, "plugged_in", lambda _p: "boot 1")
     file = show(extension, folder)
     assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
     entry = extension._entries[file.path]
     saved_before = extension._saved.rest(file.path)
-    # Simulate a long (e.g. paused) HDD rescan that crashes before finishing.
     saved_calls = []
     monkeypatch.setattr(extension._saved, "set", lambda *a, **k: saved_calls.append((a, k)))
-    entry.measured_at = time.monotonic_ns() - 10 * 10 ** 9   # 10s elapsed -> 500s HDD rest if misused
+
+    # 10s elapsed on HDD -> rests ~500s in memory, but does NOT persist to sizes.json.
+    entry.measured_at = time.monotonic_ns() - 10 * 10 ** 9
     entry.busy = True
-    entry.changed = True
-    extension._scanner._fail(entry)
-    assert entry.next_scan - time.monotonic() <= fs.MIN_INTERVAL + 1
+    entry.changed = False
+    job = type("FakeJob", (), {
+        "entries": {0: entry},
+        "generations": {0: entry.generation},
+        "stopped": False,
+        "exit_status": -9,
+    })()
+    extension._scanner._ended(job)
+    rest_left = entry.next_scan - time.monotonic()
+    assert 400 < rest_left <= fs.SPINNING_MAX_INTERVAL + 1
     assert not saved_calls
     assert extension._saved.rest(file.path) == saved_before
     assert not entry.watches
     assert entry.changed is False
+    assert entry.timer == 0
     assert entry.total == (1000, False)
     assert file.shown == "1.0 kB"
+
+    # If a change happened mid-scan before the crash, a retry timer is armed after the rest.
+    entry.measured_at = time.monotonic_ns() - 10 * 10 ** 9
+    entry.busy = True
+    entry.changed = True
+    extension._scanner._ended(job)
+    assert entry.changed is False
+    assert entry.timer != 0
+    GLib.source_remove(entry.timer)
+    entry.timer = 0
 
     # Without a prior size, crash displays UNKNOWN and still does not save.
     entry.total = entry.text = None
     entry.busy = True
-    extension._scanner._fail(entry)
+    extension._scanner._ended(job)
     assert file.shown == fs.UNKNOWN
     assert not saved_calls
 
@@ -3101,7 +3127,13 @@ def test_mounts_changed_while_hidden_clears_file_attribute(extension, tmp_path, 
     monkeypatch.setattr(extension._mounts, "around",
                         lambda p: (orig_around(p)[0], [("m", "nfs4", (b"0:9", b"/"), "0:9", "s:/")])
                         if p == entry.real else orig_around(p))
+    # Hidden _mounts_changed must never call locate().
+    locate_calls = []
+    orig_locate = extension._mounts.locate
+    monkeypatch.setattr(extension._mounts, "locate",
+                        lambda p: (locate_calls.append(p), orig_locate(p))[1])
     extension._mounts_changed()
+    assert not locate_calls
     assert entry.total is None
     assert entry.text is None
     assert file.shown == fs.PENDING
@@ -3115,15 +3147,24 @@ def test_mounts_changed_while_hidden_clears_file_attribute(extension, tmp_path, 
     assert entry.total == (1000, True)
     assert file.shown == "≥ 1.0 kB"
 
-    # left_alone entry repointed while hidden must keep Nautilus's own text, not PENDING.
+    # left_alone entry on a symlink while hidden keeps Nautilus's own text, not PENDING.
     entry.total = entry.text = None
     entry.left_alone = True
+    entry.real = str(tmp_path / "other_nfs")
     file.add_string_attribute(fs.ATTRIBUTE, fs.NOT_MEASURED)
-    orig_locate = extension._mounts.locate
-    monkeypatch.setattr(extension._mounts, "locate",
-                        lambda p: str(tmp_path / "other_nfs") if p == entry.path else orig_locate(p))
     extension._mounts_changed()
+    assert not locate_calls
     assert file.shown == fs.NOT_MEASURED
+
+    # Hidden own-mount change clears entry.identity so the next scan does not run stale.
+    entry.left_alone = False
+    entry.real = entry.path
+    entry.identity = (1, 2)
+    entry.mounts = (("ext4", (b"8:1", b"/"), "8:1", "/dev/sda1"), [])
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda _p: (("ext4", (b"8:2", b"/"), "8:2", "/dev/sdb1"), []))
+    extension._mounts_changed()
+    assert entry.identity is None
 
 
 def test_mounts_changed_rechecks_ancestor_symlink(extension, tmp_path, monkeypatch):
@@ -3171,7 +3212,7 @@ def test_stopped_job_requeues_through_request_not_add(extension, tmp_path, monke
     assert not scans
     assert entry.path in extension._scanner._interrupted
 
-    # When _outdated is True, stopped job must NOT enqueue into _interrupted.
+    # When _outdated is True, stopped job and _interrupt must NOT enqueue into _interrupted.
     extension._scanner._interrupted.clear()
     monkeypatch.setattr(extension, "_showing", lambda _e: True)
     entry.busy = True
@@ -3179,6 +3220,12 @@ def test_stopped_job_requeues_through_request_not_add(extension, tmp_path, monke
     extension._scanner._ended(job)
     assert entry.path not in extension._scanner._interrupted
     assert file.shown == "1.0 kB"
+    entry.busy = True
+    monkeypatch.setattr(extension._scanner, "_wanted", lambda _e: False)
+    extension._scanner._ended(job)
+    assert entry.path not in extension._scanner._interrupted
+    monkeypatch.setattr(extension._scanner, "_wanted",
+                        lambda e: fs.Scanner._wanted(extension._scanner, e))
 
     # Repointed symlink resets entry.real via _request instead of scanning stale target.
     extension._scanner._outdated = False
@@ -3206,3 +3253,173 @@ def test_changed_missing_folder_does_not_overwrite_display_before_nautilus_updat
     assert file.shown == "1.0 kB"
 
 
+def test_request_repointed_left_alone_symlink_keeps_nautilus_text_and_invalidates(
+        extension, tmp_path, monkeypatch):
+    folder = tmp_path / "link"
+    nas1 = tmp_path / "nas1"
+    nas2 = tmp_path / "nas2"
+    nas1.mkdir()
+    nas2.mkdir()
+    file = FakeFile(folder)
+    file.add_string_attribute(fs.ATTRIBUTE, fs.NOT_MEASURED)
+    entry = extension._entries[file.path] = fs.Entry(file.path)
+    entry.real = str(nas1)
+    entry.left_alone = True
+    entry.add_file(file)
+    invalidated = []
+    monkeypatch.setattr(file, "invalidate_extension_info", lambda: invalidated.append(True))
+    monkeypatch.setattr(extension._mounts, "locate", lambda _p: str(nas2))
+    monkeypatch.setattr(extension._mounts, "is_measured", lambda _p: False)
+    extension._request(entry)
+    assert file.shown == fs.NOT_MEASURED
+    assert entry.real == str(nas2)
+    assert invalidated == [True]
+
+
+def test_go_on_resting_requires_entry_total(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "hdd"
+    make(folder / "a", 1000)
+    monkeypatch.setattr(extension._mounts, "disk_to_spare", lambda _p: ("sda", True))
+    monkeypatch.setattr(extension._mounts, "plugged_in", lambda _p: "boot 1")
+    entry = fs.Entry(str(folder), None)
+    entry.real = str(folder)
+    entry.identity = (1, 2)
+    which = extension._which(entry, "boot 1")
+    until = extension._since_boot() + 3600
+    monkeypatch.setattr(extension._saved, "rest", lambda _p: (until, which))
+    extension._go_on_resting(entry)
+    assert entry.next_scan == 0
+
+
+def test_watch_level_missing_folder_keeps_old_size_and_level1_preserves_level0(
+        extension, tmp_path):
+    folder = tmp_path / "d"
+    sub = folder / "sub"
+    make(sub / "a", 1000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    entry.busy = True
+    entry.mounts = extension._mounts.around(entry.real)
+    job = type("FakeJob", (), {
+        "entries": {0: entry},
+        "watching": {0},
+        "watches": {0: set()},
+        "watch_ok": {0: True},
+        "first_level": {0},
+        "generations": {0: entry.generation},
+        "stopped": False,
+    })()
+    # Level 0 watches folder; level 1 adds sub without dropping folder's watch.
+    assert extension._watch_level(job, [(0, [os.fsencode(str(folder))])]) == b"\x01"
+    assert len(entry.watches) == 1
+    assert extension._watch_level(job, [(0, [os.fsencode(str(sub))])]) == b"\x01"
+    assert len(entry.watches) == 2
+
+    # Missing folder at first_level must not overwrite displayed size with PENDING.
+    shutil.rmtree(folder)
+    job2 = type("FakeJob", (), {
+        "entries": {0: entry},
+        "watching": {0},
+        "watches": {0: set()},
+        "watch_ok": {0: True},
+        "first_level": {0},
+        "generations": {0: entry.generation},
+        "stopped": False,
+    })()
+    assert extension._watch_level(job2, [(0, [os.fsencode(str(folder))])]) == b"\x00"
+    assert entry.total is None
+    assert file.shown == "1.0 kB"
+    assert not entry.watches
+
+
+def test_mounts_changed_busy_and_left_alone_recovery(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    file.extension = extension
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    orig_around = extension._mounts.around
+    unmeasured = {"on": True}
+    monkeypatch.setattr(extension._mounts, "is_measured",
+                        lambda p: not (unmeasured["on"] and p == entry.real))
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda p: (orig_around(p)[0], [("m", "nfs4", (b"0:9", b"/"), "0:9", "s:/")])
+                        if unmeasured["on"] and p == entry.real else orig_around(p))
+    # Busy entry sets entry.mounts = None on mount change.
+    entry.busy = True
+    extension._mounts_changed()
+    assert entry.mounts is None
+    entry.busy = False
+
+    # Becomes left_alone while unmeasured, then recovers when unmounted.
+    extension._request(entry)
+    assert entry.left_alone is True
+    unmeasured["on"] = False
+    extension._mounts_changed()
+    assert run_until(lambda: idle(extension) and not entry.left_alone and file.shown == "1.0 kB")
+
+
+def test_mounts_changed_hidden_symlink_ignores_unrelated_and_resets_ancestor(
+        extension, tmp_path, monkeypatch):
+    target = tmp_path / "target"
+    link = tmp_path / "link_parent"
+    make(target / "sub/a", 1000)
+    link.symlink_to(target)
+    mountinfo = tmp_path / "mountinfo"
+    base = (b"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            b"2 1 8:2 / /home rw - ext4 /dev/sda2 rw\n")
+    mountinfo.write_bytes(base)
+    with open(mountinfo, "rb") as source:
+        monkeypatch.setattr(extension._mounts, "_source", source)
+        extension._mounts._load()
+        file = show(extension, link / "sub")
+        assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+        entry = extension._entries[file.path]
+        assert entry.path != entry.real
+        entry.next_scan = time.monotonic() + 3600
+        saved_identity = entry.identity
+        saved_total = entry.total
+        saved_next = entry.next_scan
+
+        monkeypatch.setattr(FakeVisibility, "showing", False)
+        locate_calls = []
+        orig_locate = extension._mounts.locate
+        monkeypatch.setattr(extension._mounts, "locate",
+                            lambda p: (locate_calls.append(p), orig_locate(p))[1])
+
+        # Unrelated mount event does not touch locate() or reset the hidden symlinked entry.
+        mountinfo.write_bytes(base + b"3 1 8:3 / /tmp/unrelated rw - ext4 /dev/sda3 rw\n")
+        extension._mounts._load()
+        extension._mounts_changed()
+        assert not locate_calls
+        assert entry.identity == saved_identity
+        assert entry.total == saved_total
+        assert entry.next_scan == saved_next
+
+        # Mount at an ancestor of entry.path resets the entry without calling locate().
+        ancestor = str(link).encode()
+        mountinfo.write_bytes(base + b"4 1 8:4 / " + ancestor + b" rw - ext4 /dev/sda4 rw\n")
+        extension._mounts._load()
+        extension._mounts_changed()
+        assert not locate_calls
+        assert entry.identity is None
+        assert entry.total is None
+        assert entry.next_scan == 0
+
+
+def test_mounts_changed_visible_own_change_clears_total(extension, tmp_path, monkeypatch):
+    folder = tmp_path / "d"
+    make(folder / "a", 1000)
+    file = show(extension, folder)
+    assert run_until(lambda: idle(extension) and file.shown == "1.0 kB")
+    entry = extension._entries[file.path]
+    entry.mounts = (("ext4", (b"8:1", b"/"), "8:1", "/dev/sda1"), [])
+    monkeypatch.setattr(extension._mounts, "around",
+                        lambda _p: (("ext4", (b"8:2", b"/"), "8:2", "/dev/sdb1"), []))
+    extension._mounts_changed()
+    assert entry.identity is None
+    assert entry.total is None
+    assert entry.text is None
+    assert extension._text_for(file) == fs.PENDING

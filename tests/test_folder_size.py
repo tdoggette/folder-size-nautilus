@@ -878,6 +878,59 @@ def test_self_nested_same_device_mounts_and_inplace_bind_mounts(tmp_path):
     assert str(inplace) not in skipped_root
 
 
+def test_walk_catches_non_root_inode_mismatch(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    a = root / "a"
+    moved_a = tmp_path / "moved_a"
+    outside = tmp_path / "outside"
+    (a / "b").mkdir(parents=True)
+    (a / "b/file").write_bytes(b"x" * 10)
+    (outside / "b").mkdir(parents=True)
+    (outside / "b/big").write_bytes(b"y" * 10_000)
+
+    real_open = os.open
+
+    def swap_dir_before_open(path, flags, *args, **kwargs):
+        if os.fspath(path) == str(a) and a.exists() and not moved_a.exists():
+            a.rename(moved_a)
+            outside.rename(a)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_dir_before_open)
+    info = os.lstat(root)
+    walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
+    walk.root = True
+    walk.go(100)
+    assert walk.size == 0
+    assert walk.partial is True
+    assert walk.read_error is True
+
+    # Intermediate-directory symlink swap between listing a/b and opening a/b must not escape.
+    root2 = tmp_path / "root2"
+    a2 = root2 / "a"
+    moved_a2 = tmp_path / "moved_a2"
+    outside2 = tmp_path / "outside2"
+    (a2 / "b").mkdir(parents=True)
+    (a2 / "b/file").write_bytes(b"x" * 10)
+    (outside2 / "b").mkdir(parents=True)
+    (outside2 / "b/big").write_bytes(b"y" * 10_000)
+
+    def swap_to_symlink_before_child_open(path, flags, *args, **kwargs):
+        if os.fspath(path) == str(a2 / "b") and a2.exists() and not a2.is_symlink():
+            a2.rename(moved_a2)
+            a2.symlink_to(outside2)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_to_symlink_before_child_open)
+    info2 = os.lstat(root2)
+    walk2 = fs.Walk([(info2.st_ino, str(root2), info2.st_dev)], 1)
+    walk2.root = True
+    walk2.go(100)
+    assert walk2.size == 0
+    assert walk2.partial is True
+    assert walk2.read_error is True
+
+
 def test_mounts_real_resolves_symlink_with_trailing_slash(mounts, monkeypatch):
     links = {"/home/me/link": "/data/photos"}
 
@@ -954,7 +1007,10 @@ def test_self_mounts_btrfs_subvols_broader_mounts_and_intermediate_folders(tmp_p
     assert mounts.has_unmeasured_inside("/d") is True
 
 
-def test_walk_allows_non_root_inode_change(tmp_path, monkeypatch):
+def test_walk_allows_non_root_inode_change_when_inodes_unstable(mounts, tmp_path, monkeypatch):
+    assert mounts.has_stable_inodes("/home/me/My Disk") is False
+    assert mounts.has_stable_inodes("/etc") is True
+
     root = tmp_path / "root"
     sub = root / "a"
     sub.mkdir(parents=True)
@@ -980,6 +1036,7 @@ def test_walk_allows_non_root_inode_change(tmp_path, monkeypatch):
         return info
 
     monkeypatch.setattr(os, "fstat", fake_fstat)
+    monkeypatch.setattr(fs.Walk, "stable_inodes", False, raising=False)
     info = os.lstat(root)
     walk = fs.Walk([(info.st_ino, str(root), info.st_dev)], 1)
     walk.root = True
@@ -1202,4 +1259,65 @@ def test_btrfs_overlapping_bind_mounts_are_skipped_with_partial(tmp_path):
     assert mounts.disks_inside("/c") == []
     assert mounts.skipped_disks_inside("/c") == ["/c/b"]
     assert mounts.has_unmeasured_inside("/c") is True
+
+
+def test_btrfs_inplace_subvolume_under_pool_is_not_double_counted(tmp_path):
+    (tmp_path / "block").mkdir()
+    mounts_file = tmp_path / "mounts"
+
+    # Fedora/Arch: /@ at /, top-level / at /mnt/pool, and /@ mounted in place at /mnt/pool/@.
+    mounts_file.write_text(
+        "1 0 0:30 /@ / rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:30 / /mnt/pool rw - btrfs /dev/sda2 rw\n"
+        "3 2 0:30 /@ /mnt/pool/@ rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts = fs.Mounts(mounts_file, tmp_path / "block")
+    assert mounts.disks_inside("/") == ["/mnt/pool"]
+    assert mounts.skipped_disks_inside("/") == ["/mnt/pool/@"]
+    assert mounts.has_unmeasured_inside("/") is False
+    assert mounts.disks_inside("/mnt") == ["/mnt/pool"]
+    assert mounts.skipped_disks_inside("/mnt") == ["/mnt/pool/@"]
+    assert mounts.has_unmeasured_inside("/mnt") is True
+    assert mounts.disks_inside("/mnt/pool") == ["/mnt/pool/@"]
+    assert mounts.skipped_disks_inside("/mnt/pool") == []
+    assert mounts.has_unmeasured_inside("/mnt/pool") is False
+
+    # openSUSE: booted snapshot mounted in place under /.snapshots.
+    mounts_file.write_text(
+        "1 0 0:30 /@/.snapshots/1/snapshot / rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:30 /@/.snapshots /.snapshots rw - btrfs /dev/sda2 rw\n"
+        "3 2 0:30 /@/.snapshots/1/snapshot /.snapshots/1/snapshot rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/") == ["/.snapshots"]
+    assert mounts.skipped_disks_inside("/") == ["/.snapshots/1/snapshot"]
+    assert mounts.disks_inside("/.snapshots") == ["/.snapshots/1/snapshot"]
+    assert mounts.skipped_disks_inside("/.snapshots") == []
+    assert mounts.has_unmeasured_inside("/.snapshots") is False
+
+    # Non-root Btrfs: /home/pool (/@data) is included; overlapping /home/sub (/@data/sub)
+    # is skipped with >=, while in-place /home/pool/sub is included once where it sits.
+    mounts_file.write_text(
+        "1 0 8:1 / /home rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:60 /@data /home/pool rw - btrfs /dev/sdb rw\n"
+        "3 1 0:60 /@data/sub /home/sub rw - btrfs /dev/sdb rw\n"
+        "4 2 0:60 /@data/sub /home/pool/sub rw - btrfs /dev/sdb rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/home") == ["/home/pool", "/home/pool/sub"]
+    assert mounts.skipped_disks_inside("/home") == ["/home/sub"]
+    assert mounts.has_unmeasured_inside("/home") is True
+
+    # In-place Btrfs mount whose root strictly covers an already-seen subvolume is skipped with >=.
+    mounts_file.write_text(
+        "1 0 0:30 /@/.snapshots/1/snapshot / rw - btrfs /dev/sda2 rw\n"
+        "2 1 0:30 / /mnt/pool rw - btrfs /dev/sda2 rw\n"
+        "3 2 0:30 /@ /mnt/pool/@ rw - btrfs /dev/sda2 rw\n"
+    )
+    mounts._load()
+    assert mounts.disks_inside("/") == ["/mnt/pool"]
+    assert mounts.skipped_disks_inside("/") == ["/mnt/pool/@"]
+    assert mounts.has_unmeasured_inside("/") is True
+
+
 
